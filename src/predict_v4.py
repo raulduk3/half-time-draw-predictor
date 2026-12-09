@@ -8,13 +8,6 @@ Architecture:
   MODEL B — Fundamentals:    XGBoost on 42 non-odds stats (rolling + DC + Elo)
   SIGNAL  — Inverted Edge = Model A − Model B
              Positive = market prices draw HIGHER than fundamentals
-             → actual draw rate historically EXCEEDS market estimate
-
-Kelly sizing (fixed — uses backtest-calibrated hit rates per edge bucket):
-  Edge ≥ 5%:  p_bet = 0.470 (backtest hit rate at this threshold)
-  Edge 3–5%:  p_bet = 0.460
-  Edge 1–3%:  p_bet = 0.440
-  Edge < 1%:  no bet
 
 Usage:
     python src/predict_v4.py 'Home' 'Away' --odds H/D/A [--league CODE] [--referee NAME]
@@ -43,30 +36,13 @@ import pandas as pd
 
 sys.path.insert(0, ".")
 
-# Backtest-calibrated hit rates per edge bucket
-# These are empirically derived from V3/V4 test-set backtesting
-_KELLY_HIT_RATES = {
-    "strong":   0.470,   # edge >= 5%
-    "value":    0.460,   # edge 3–5%
-    "marginal": 0.440,   # edge 1–3%
-}
-
-
-def _kelly_fraction(p_hit: float, decimal_odds: float) -> float:
-    """Standard Kelly fraction: f = (p * b - q) / b."""
-    b = decimal_odds - 1.0
-    if b <= 0:
-        return 0.0
-    return max(0.0, (p_hit * b - (1.0 - p_hit)) / b)
-
-
 class V4Predictor:
     """
     V4 two-model predictor for P(HT draw).
 
     Model A — Market: log-odds LR (calibrated)
     Model B — Fundamentals: XGBoost/LightGBM on non-odds stats + DC + Elo (calibrated)
-    Inverted Edge = Model A − Model B  (positive = value bet)
+    Inverted Edge = Model A − Model B
     """
 
     STRONG_VALUE_EDGE = 0.05
@@ -304,38 +280,21 @@ class V4Predictor:
         pb_cal = float(np.clip(self.iso_b.predict([pb_raw])[0], 0.01, 0.99))
 
         # ── Inverted Edge ─────────────────────────────────────────────────────
-        inverted_edge = pa_cal - pb_cal   # positive = value bet
+        inverted_edge = pa_cal - pb_cal
 
         # ── Bet rating ────────────────────────────────────────────────────────
         if inverted_edge >= self.STRONG_VALUE_EDGE:
             rating      = "STRONG VALUE"
             rating_icon = "★★★"
-            p_hit       = _KELLY_HIT_RATES["strong"]
         elif inverted_edge >= self.VALUE_EDGE:
             rating      = "VALUE"
             rating_icon = "★★"
-            p_hit       = _KELLY_HIT_RATES["value"]
         elif inverted_edge >= self.MARGINAL_EDGE:
             rating      = "MARGINAL"
             rating_icon = "★"
-            p_hit       = _KELLY_HIT_RATES["marginal"]
         else:
             rating      = "PASS"
             rating_icon = "—"
-            p_hit       = 0.0
-
-        # ── Kelly sizing (calibrated) ─────────────────────────────────────────
-        # Uses backtest-derived hit rate per edge bucket (not Model B's raw prob).
-        # This corrects the V3 bug where Model B probability was used directly,
-        # underestimating the true edge since actual hit rates exceed Model B.
-        if p_hit > 0 and inverted_edge > 0:
-            kelly_f  = _kelly_fraction(p_hit, b365d)
-            kelly_25 = round(kelly_f * 0.25, 4)
-            kelly_10 = round(kelly_f * 0.10, 4)
-        else:
-            kelly_f  = 0.0
-            kelly_25 = 0.0
-            kelly_10 = 0.0
 
         return {
             "home_team":      home_team,
@@ -351,10 +310,6 @@ class V4Predictor:
             "edge_pct":       round(inverted_edge * 100, 2),
             "rating":         rating,
             "rating_icon":    rating_icon,
-            "p_hit":          round(p_hit, 4),
-            "kelly_full":     round(kelly_f, 4),
-            "kelly_25pct":    kelly_25,
-            "kelly_10pct":    kelly_10,
             "b365h":          b365h,
             "b365d":          b365d,
             "b365a":          b365a,
@@ -395,20 +350,8 @@ class V4Predictor:
         sign     = "+" if r["inverted_edge"] > 0 else ""
         print(f"  INVERTED EDGE (A − B): {sign}{r['edge_pct']:.2f}%{edge_str}")
         print(f"  [{edge_bar}]  Market {r['model_a_prob']:.1%} vs Fundamentals {r['model_b_prob']:.1%}")
-        print(f"  (When market > fundamentals → actual HT draws historically exceed market)")
         print()
         print(f"  BET RATING: {r['rating']} {r['rating_icon']}")
-
-        if r["inverted_edge"] > 0 and r["kelly_full"] > 0:
-            p_hit_pct = r.get("p_hit", 0.0)
-            print(f"\n  Kelly staking (draw @ {r['b365d']}, calibrated hit rate {p_hit_pct:.1%}):")
-            print(f"    Full Kelly:     {r['kelly_full']:.2%} of bankroll")
-            print(f"    Quarter Kelly:  {r['kelly_25pct']:.2%} of bankroll  ← recommended")
-            print(f"    Tenth Kelly:    {r['kelly_10pct']:.2%} of bankroll  ← conservative")
-        elif r["inverted_edge"] > 0:
-            print(f"\n  Marginal positive edge — consider skipping or very small stake.")
-        else:
-            print(f"\n  No positive edge — skip.")
 
         print(bar)
 

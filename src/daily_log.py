@@ -220,22 +220,26 @@ def get_summary() -> Dict:
 
         hits = sum(1 for p in tier_preds if p.get("ht_draw_actual"))
         n = len(tier_preds)
-        # Prefer real HT odds when available, fall back to B365D (FT proxy)
-        def _get_odds(p):
-            return p.get("ht_draw_odds_real") or p.get("b365d", 3.0)
-        avg_odds = np.mean([_get_odds(p) for p in tier_preds])
-
-        # Flat bet ROI (using best available odds)
-        returns = sum(_get_odds(p) for p in tier_preds if p.get("ht_draw_actual"))
-        roi = (returns - n) / n if n > 0 else 0
+        # Returns use real HT draw odds only. Full-time draw odds are the
+        # price of a different market and do not give a valid return.
+        priced = [p for p in tier_preds if p.get("ht_draw_odds_real")]
+        n_priced = len(priced)
+        if n_priced:
+            avg_odds = round(float(np.mean([p["ht_draw_odds_real"] for p in priced])), 2)
+            returns = sum(p["ht_draw_odds_real"] for p in priced if p.get("ht_draw_actual"))
+            roi = round((returns - n_priced) / n_priced, 4)
+            pnl = round((returns - n_priced) * 10, 2)
+        else:
+            avg_odds = roi = pnl = None
 
         tiers[tier_name] = {
             "n": n,
             "hits": hits,
             "hit_rate": round(hits / n, 4),
-            "avg_odds": round(avg_odds, 2),
-            "roi": round(roi, 4),
-            "pnl_flat_10": round((returns - n) * 10, 2),
+            "n_priced": n_priced,
+            "avg_odds": avg_odds,
+            "roi": roi,
+            "pnl_flat_10": pnl,
         }
 
     # Overall
@@ -269,13 +273,19 @@ def print_summary(summary: Dict) -> None:
     print(f"  Overall hit rate: {summary['overall_hit_rate']:.1%}")
     print()
 
-    print(f"  {'Tier':<16} {'N':>5} {'Hits':>5} {'Rate':>6} {'Odds':>6} {'ROI':>8} {'PnL@$10':>8}")
-    print(f"  {'-'*16} {'-'*5} {'-'*5} {'-'*6} {'-'*6} {'-'*8} {'-'*8}")
+    print(f"  {'Tier':<16} {'N':>5} {'Hits':>5} {'Rate':>6} {'Priced':>6} {'Odds':>6} {'ROI':>8} {'PnL@$10':>8}")
+    print(f"  {'-'*16} {'-'*5} {'-'*5} {'-'*6} {'-'*6} {'-'*6} {'-'*8} {'-'*8}")
 
     for tier, data in summary.get("tiers", {}).items():
+        if data.get("n_priced"):
+            money = (f"{data['avg_odds']:>6.2f} {data['roi']:>+8.1%} "
+                     f"{data['pnl_flat_10']:>+8.2f}")
+        else:
+            money = f"{'n/a':>6} {'n/a':>8} {'n/a':>8}"
         print(f"  {tier:<16} {data['n']:>5} {data['hits']:>5} "
-              f"{data['hit_rate']:>6.1%} {data['avg_odds']:>6.2f} "
-              f"{data['roi']:>+8.1%} {data['pnl_flat_10']:>+8.2f}")
+              f"{data['hit_rate']:>6.1%} {data.get('n_priced', 0):>6} {money}")
+
+    print("  Odds, ROI and PnL use real HT draw odds only (column Priced).")
 
     print(f"{'═'*60}")
 

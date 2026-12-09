@@ -6,8 +6,7 @@ Canonical training script. Builds everything from scratch and saves to models/v4
 Architecture:
   MODEL A — LogisticRegression on 3 log-odds features (market estimate)
   MODEL B — XGBoost on 39 non-odds rolling stats + dc/elo/referee = 42 features
-  SIGNAL  — Inverted Edge = Model A − Model B (positive = value bet on HT draw)
-  INSIGHT — When fundamentals predict fewer draws than market → draws exceed market
+  SIGNAL  — Inverted Edge = Model A − Model B
 
 Data: data/processed/mega_dataset_v2.parquet (203k matches, 22 EU leagues + MLS)
 Split: 70/15/15 temporal (train/val/test)
@@ -16,7 +15,6 @@ Validation tests run at end:
   1. Target check      — draw rate ≈ 42%
   2. Leakage check     — no odds features in Model B
   3. Permutation test  — shuffled labels → AUC ≈ 0.5
-  4. Bootstrap ROI     — 10k resamples, target 99%+ profitable
   5. Temporal stability — AUC in yearly windows
   6. League selection  — edge distribution by league
   7. Naive baseline    — vs flat-all-draws benchmark
@@ -570,7 +568,7 @@ print(f"    Model B ({best_b_name}, calibrated) — AUC: {b_te_auc_cal:.4f}, Bri
 print("\n[12] Inverted edge analysis (Model A − Model B on test set)...")
 
 # INVERTED EDGE: pa_cal - pb_cal
-# Positive = market prices draw higher than fundamentals → value bet
+# Positive = market prices draw higher than fundamentals
 inverted_edge = pa_te_cal - pb_b_te_cal
 
 print(f"    Inverted edge statistics:")
@@ -599,102 +597,11 @@ ax.axvline(0, color="red", ls="-", lw=2, alpha=0.6, label="Edge = 0")
 ax.set_xlabel("Inverted Edge (Model A − Model B)", fontsize=12)
 ax.set_ylabel("Count", fontsize=12)
 ax.set_title("V4 Inverted Edge Distribution — Test Set\n"
-             "Model A (Market) − Model B (Fundamentals) — positive = value bet", fontsize=12, fontweight="bold")
+             "Model A (Market) − Model B (Fundamentals)", fontsize=12, fontweight="bold")
 ax.legend(fontsize=10)
 ax.grid(alpha=0.3)
 plt.tight_layout()
 plt.savefig(PLOTS_DIR / "edge_distribution.png", dpi=150, bbox_inches="tight")
-plt.close()
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 13. BACKTEST
-# ─────────────────────────────────────────────────────────────────────────────
-print("\n[13] Backtest (flat bet on inverted-edge > threshold)...")
-print(f"\n    ⚠️  CAVEAT: B365D = FULL-TIME draw odds. Real HT odds would differ.")
-print(f"    ⚠️  Using B365D as proxy. Positive ROI pattern is directionally valid.")
-
-b365d_te = pd.to_numeric(test_df["B365D"], errors="coerce").values
-valid_bt  = np.isfinite(b365d_te) & np.isfinite(inverted_edge) & (b365d_te > 1.0)
-
-y_bt    = y_test[valid_bt]
-edge_bt = inverted_edge[valid_bt]
-odds_bt = b365d_te[valid_bt]
-
-# Flat-bet all draws (baseline)
-pnl_base = np.where(y_bt == 1, odds_bt - 1, -1.0)
-roi_base = pnl_base.mean()
-print(f"\n    Baseline (bet ALL draws): {len(y_bt):,} bets, "
-      f"win rate {y_bt.mean():.1%}, flat ROI {roi_base:+.4f}")
-
-print(f"\n    {'Thresh':>6}  {'Bets':>7}  {'Bet%':>5}  {'Win%':>6}  "
-      f"{'FlatROI':>9}  {'PnL':>8}  {'vsBase':>8}")
-print(f"    {'-'*6}  {'-'*7}  {'-'*5}  {'-'*6}  {'-'*9}  {'-'*8}  {'-'*8}")
-
-backtest_rows = []
-for thresh in [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10]:
-    mask   = edge_bt > thresh
-    n_bets = mask.sum()
-    if n_bets < 10:
-        continue
-    y_b, od_b = y_bt[mask], odds_bt[mask]
-    wins   = int(y_b.sum())
-    win_r  = wins / n_bets
-    pnl    = np.where(y_b == 1, od_b - 1, -1.0)
-    roi    = pnl.mean()
-    total_pnl = pnl.sum()
-    vs_base   = roi - roi_base
-    pct       = n_bets / len(y_bt) * 100
-
-    print(f"    {thresh:>6.2f}  {n_bets:>7,}  {pct:>4.1f}%  {win_r:>6.1%}  "
-          f"{roi:>+9.4f}  {total_pnl:>+8.1f}  {vs_base:>+8.4f}")
-
-    backtest_rows.append({
-        "threshold":    thresh,
-        "n_bets":       int(n_bets),
-        "n_wins":       wins,
-        "win_rate":     float(win_r),
-        "roi_flat":     float(roi),
-        "pnl_flat":     float(total_pnl),
-        "pct_bets":     float(pct),
-        "vs_baseline":  float(vs_base),
-    })
-
-# Cumulative PnL plot
-thresh_plot = 0.03
-dates_bt_all = test_df.iloc[np.where(valid_bt)[0]]["Date"].values
-mask_plot    = edge_bt > thresh_plot
-dates_plot   = dates_bt_all[mask_plot]
-y_plot       = y_bt[mask_plot]
-odds_plot    = odds_bt[mask_plot]
-sort_i       = np.argsort(dates_plot)
-dates_sorted = pd.to_datetime(dates_plot[sort_i])
-pnl_series   = np.where(y_plot[sort_i] == 1, odds_plot[sort_i] - 1, -1.0)
-cumsum       = np.cumsum(pnl_series)
-
-fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-fig.suptitle("V4 Backtest Analysis — Test Period", fontsize=13, fontweight="bold")
-
-axes[0].plot(dates_sorted, cumsum, color="#2ecc71", lw=2, label=f"Edge > {thresh_plot:.0%}")
-axes[0].axhline(0, color="red", ls="--", lw=1, alpha=0.7)
-axes[0].fill_between(dates_sorted, cumsum, 0, where=cumsum >= 0, alpha=0.12, color="#2ecc71")
-axes[0].fill_between(dates_sorted, cumsum, 0, where=cumsum < 0,  alpha=0.12, color="#e74c3c")
-axes[0].set_xlabel("Date"); axes[0].set_ylabel("Cumulative PnL (units)")
-axes[0].set_title(f"Cumulative PnL — Edge > {thresh_plot:.0%}")
-axes[0].legend(); axes[0].grid(alpha=0.3)
-
-if backtest_rows:
-    thrs   = [r["threshold"] for r in backtest_rows]
-    rois   = [r["roi_flat"] for r in backtest_rows]
-    colors_bar = ["#2ecc71" if r > roi_base else "#e74c3c" for r in rois]
-    axes[1].bar([f"{t:.0%}" for t in thrs], rois, color=colors_bar, alpha=0.8)
-    axes[1].axhline(0,        color="black", lw=0.8, ls="--")
-    axes[1].axhline(roi_base, color="blue",  lw=1.5, ls=":", label=f"Flat-all ROI={roi_base:+.3f}")
-    axes[1].set_xlabel("Inverted edge threshold"); axes[1].set_ylabel("Flat ROI per unit")
-    axes[1].set_title("Backtest ROI by Inverted Edge Threshold")
-    axes[1].legend(fontsize=9); axes[1].grid(alpha=0.3, axis="y")
-
-plt.tight_layout()
-plt.savefig(PLOTS_DIR / "backtest.png", dpi=150, bbox_inches="tight")
 plt.close()
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -740,38 +647,6 @@ print(f"  Permuted label AUC: {perm_mean:.4f} ± {perm_std:.4f}  (expected ≈ 0
 status = "✓" if abs(perm_mean - 0.5) < 0.01 else "✗"
 print(f"  {status} Permutation test {'PASS' if status=='✓' else 'FAIL'}")
 validation_results["permutation_test"] = {"mean_auc": float(perm_mean), "std": float(perm_std), "pass": status == "✓"}
-
-# TEST 4: Bootstrap ROI
-print("\n  ── TEST 4: Bootstrap ROI (1000 resamples, edge > 0.03) ──")
-mask_bt3  = edge_bt > 0.03
-y_bt3     = y_bt[mask_bt3]
-odds_bt3  = odds_bt[mask_bt3]
-n_bt3     = len(y_bt3)
-
-if n_bt3 >= 100:
-    rng2 = np.random.default_rng(42)
-    boot_rois = []
-    for _ in range(1000):
-        idx = rng2.choice(n_bt3, size=n_bt3, replace=True)
-        pnl = np.where(y_bt3[idx] == 1, odds_bt3[idx] - 1, -1.0).mean()
-        boot_rois.append(pnl)
-    boot_rois = np.array(boot_rois)
-    pct_profitable = (boot_rois > 0).mean()
-    ci_lo, ci_hi   = np.percentile(boot_rois, [2.5, 97.5])
-    print(f"  Bootstrap ROI (edge > 3%): n={n_bt3:,} bets")
-    print(f"  % profitable resamples: {pct_profitable:.1%}  (target: ≥ 95%)")
-    print(f"  95% CI: [{ci_lo:+.4f}, {ci_hi:+.4f}]")
-    status = "✓" if pct_profitable >= 0.95 else "✗"
-    print(f"  {status} Bootstrap test {'PASS' if status=='✓' else 'FAIL'}")
-    validation_results["bootstrap_roi"] = {
-        "n_bets": n_bt3,
-        "pct_profitable": float(pct_profitable),
-        "ci_95": [float(ci_lo), float(ci_hi)],
-        "pass": status == "✓"
-    }
-else:
-    print(f"  Insufficient bets ({n_bt3}) for bootstrap test")
-    validation_results["bootstrap_roi"] = {"n_bets": n_bt3, "pass": None}
 
 # TEST 5: Temporal stability
 print("\n  ── TEST 5: Temporal stability ──")
@@ -922,7 +797,7 @@ metrics_out = {
     },
     "inverted_edge": {
         "definition":  "Model A (market) − Model B (fundamentals)",
-        "signal":      "Positive = market prices draw higher than fundamentals → value bet",
+        "signal":      "Positive = market prices draw higher than fundamentals",
         "mean":        float(inverted_edge.mean()),
         "std":         float(inverted_edge.std()),
         "pct_gt_1":    float((inverted_edge > 0.01).mean()),
@@ -931,8 +806,6 @@ metrics_out = {
         "pct_gt_5":    float((inverted_edge > 0.05).mean()),
         "pct_gt_10":   float((inverted_edge > 0.10).mean()),
     },
-    "backtest": backtest_rows,
-    "baseline_roi": float(roi_base),
     "validation": validation_results,
 }
 with open(OUT_DIR / "v4_metrics.json", "w") as f:
@@ -962,19 +835,11 @@ print(f"\n  KEY INSIGHT:")
 print(f"    Model A ≈ Market (both derived from B365 odds → same signal)")
 print(f"    Model B = Independent stats signal (no odds)")
 print(f"    INVERTED EDGE = Model A − Model B = market estimate minus fundamentals")
-print(f"    When market > fundamentals → actual draws EXCEED market prediction")
 
 print(f"\n  Inverted edge distribution (test set: {len(inverted_edge):,} matches):")
 for thresh in [0.01, 0.02, 0.03, 0.05, 0.10]:
     n_pos = (inverted_edge > thresh).sum()
     print(f"    > {thresh:.0%}: {n_pos:,} matches ({n_pos/len(inverted_edge):.1%})")
-
-print(f"\n  Backtest (flat bet, using B365D as FT-draw proxy):")
-print(f"  {'Thresh':>6}  {'Bets':>7}  {'Win%':>6}  {'ROI':>8}  {'vs Baseline':>12}")
-print(f"  {'-'*6}  {'-'*7}  {'-'*6}  {'-'*8}  {'-'*12}")
-for r in backtest_rows:
-    print(f"  {r['threshold']:>6.2f}  {r['n_bets']:>7,}  {r['win_rate']:>6.1%}  "
-          f"{r['roi_flat']:>+8.4f}  {r['vs_baseline']:>+12.4f}")
 
 print(f"\n  Plots saved to {PLOTS_DIR}/")
 print(f"  Metrics: {OUT_DIR}/v4_metrics.json")

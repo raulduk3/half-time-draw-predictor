@@ -12,7 +12,6 @@
 |---|---|
 | Model A (market) test AUC | 0.558 |
 | Model B (fundamentals) test AUC | 0.539 |
-| Inverted edge STRONG VALUE hit rate | 48.0% (vs 42.3% base) |
 | Dataset | 204K matches, 24 leagues, 1995-2026 |
 | Features | 7 (Model A) + 42 (Model B) |
 | Real HT odds in pipeline | 0 (FT proxy only) |
@@ -324,7 +323,6 @@ df.groupby('team').rolling(5, on='Date')['goals'].mean()
 |---|---|---|---|
 | Model A test AUC | 0.558 | 0.575 | 0.59 |
 | Model B test AUC | 0.539 | 0.560 | 0.58 |
-| STRONG VALUE hit rate | 48% | 50% | 52% |
 | Real HT odds in dataset | 141 | 2,000+ | 5,000+ |
 | xG coverage (top 5) | 0% | 90%+ | 95%+ |
 | Daily automation | manual | full cron | alerting |

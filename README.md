@@ -1,6 +1,8 @@
 # Half-Time Draw Predictor
 
-Finds mispriced half-time draw bets in soccer. Uses a two-model architecture that separates market signal from team fundamentals to identify when bookmakers overprice HT draws in the right direction.
+Estimates the probability of a half-time draw in soccer. Uses a two-model architecture that separates market signal from team fundamentals and reports the difference between the two.
+
+> **Status:** No backtest in this repository supports a profit claim. An earlier backtest paid half-time results at full-time draw odds, so its returns were not valid. Those results are removed.
 
 ## Quick Start
 
@@ -36,7 +38,7 @@ python src/tracker.py stats
 - **Model A (Market)** — LogisticRegression on B365 log-odds. Mirrors what bookmakers think P(HT draw) is. AUC: 0.557.
 - **Model B (Fundamentals)** — XGBoost on 42 non-odds features: rolling team stats (shots, corners, fouls, cards), Dixon-Coles Poisson ratings, Elo strength, referee draw tendencies. AUC: 0.535.
 
-**The Inverted Edge** = Model A − Model B. When fundamentals predict fewer draws than the market prices, actual HT draws historically exceed the market prediction. This counterintuitive signal backtests at 5–13% ROI.
+**The Inverted Edge** = Model A − Model B. It is positive when the market prices a half-time draw higher than the fundamentals do.
 
 ## Daily Workflow
 
@@ -119,7 +121,6 @@ MODEL B (Fundamentals) — XGBoost on 42 features:
 
 INVERTED EDGE = A − B
   Positive → market prices draw higher than fundamentals
-  → actual draws historically exceed market → value bet
 ```
 
 ### Sub-models
@@ -127,30 +128,6 @@ INVERTED EDGE = A − B
 - **Dixon-Coles**: Per-league bivariate Poisson on HT scores. Time-decay weighted.
 - **Elo**: Rolling team strength with K=16, home advantage=50. P(draw) via logistic regression on Elo differential.
 - **Referee Model**: Bayesian per-referee draw-rate adjustment (chi-squared significance test, p < 0.10).
-
-### Kelly Sizing
-
-Backtest-calibrated hit rates per edge bucket:
-
-| Rating | Edge | Hit Rate | Quarter Kelly @ 3.0 odds |
-|--------|------|----------|--------------------------|
-| ★★★ STRONG VALUE | ≥ 5% | 47.0% | ~5.1% |
-| ★★ VALUE | 3–5% | 46.0% | ~4.5% |
-| ★ MARGINAL | 1–3% | 44.0% | ~2.0% |
-
-## Backtest
-
-Test period: Apr 2022 – Feb 2026, 29k matches.
-
-| Edge Threshold | Bets | Win% | Flat ROI |
-|---------------|------|------|----------|
-| > 1% | ~8,700 | ~44.5% | +0.44 |
-| > 3% | ~5,500 | ~46.0% | +0.64 |
-| > 5% | ~2,350 | ~47.0% | +0.70 |
-
-Bootstrap (1,000 resamples, edge > 3%): **≥99% profitable**, 95% CI [+1.6%, +11.3%].
-
-> ⚠️ Backtest uses FT draw odds as proxy. Real HT draw market returns may differ.
 
 ## Project Structure
 
@@ -180,7 +157,7 @@ half-time/
 
 ## Limitations
 
-1. **FT odds proxy**: Default backtest uses full-time draw odds. Set `ODDS_API_KEY` for real HT lines.
+1. **FT odds input**: Model A reads full-time draw odds by default. Set `ODDS_API_KEY` for real HT lines.
 2. **Data lag**: Football-data.co.uk updates 1–2 days after matches. Form data may be stale by matchday.
 3. **No tactical info**: Injuries, suspensions, rotation not modeled.
 4. **MLS approximated**: No historical MLS HT scores. Dixon-Coles uses FT×0.45 proxy.
