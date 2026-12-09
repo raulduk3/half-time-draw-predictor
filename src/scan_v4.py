@@ -5,7 +5,6 @@ Fetches upcoming fixtures, runs the V4 two-model predictor on each,
 and ranks by inverted edge (Model A − Model B).
 
 SIGNAL: Positive inverted edge = market prices HT draw HIGHER than fundamentals
-        → actual HT draws historically exceed market prediction → value bet
 
 Sources (in priority order):
   1. football-data.co.uk fixtures CSV (public: https://www.football-data.co.uk/fixtures.csv)
@@ -181,7 +180,7 @@ def load_fixtures_from_csv(csv_path: str) -> List[Dict]:
 def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
     """
     If ODDS_API_KEY is set, fetch real HT draw odds and attach to results.
-    Adds: ht_draw_odds_real, ht_bookmaker, ht_kelly_25pct (using real odds).
+    Adds: ht_draw_odds_real, ht_bookmaker, ht_best_odds, ht_best_bookmaker, ht_n_books.
     """
     import os
     if not os.environ.get("ODDS_API_KEY"):
@@ -189,7 +188,6 @@ def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
 
     try:
         from src.odds_api import fetch_all_soccer_ht_odds
-        from src.predict_v4 import _kelly_fraction, _KELLY_HIT_RATES
     except ImportError:
         return results
 
@@ -233,25 +231,6 @@ def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
             r["ht_best_odds"] = ht["best_ht_draw_odds"]
             r["ht_best_bookmaker"] = ht["best_bookmaker"]
             r["ht_n_books"] = ht["n_books"]
-
-            # Recalculate Kelly with real HT draw odds
-            edge = r["inverted_edge"]
-            if edge >= 0.05:
-                p_hit = _KELLY_HIT_RATES["strong"]
-            elif edge >= 0.03:
-                p_hit = _KELLY_HIT_RATES["value"]
-            elif edge >= 0.01:
-                p_hit = _KELLY_HIT_RATES["marginal"]
-            else:
-                p_hit = 0.0
-
-            if p_hit > 0:
-                kelly = _kelly_fraction(p_hit, real_odds)
-                r["ht_kelly_full"] = round(kelly, 4)
-                r["ht_kelly_25pct"] = round(kelly * 0.25, 4)
-            else:
-                r["ht_kelly_full"] = 0.0
-                r["ht_kelly_25pct"] = 0.0
 
     print(f"  Matched {matched}/{len(results)} fixtures with real HT odds", file=sys.stderr)
     return results
@@ -302,7 +281,7 @@ def print_scan_results(results: List[Dict], min_edge: float = 0.0) -> None:
     print("\n" + "═" * 76)
     print("  V4 SCANNER — HALF-TIME DRAW VALUE FINDER")
     print("  Ranked by INVERTED EDGE (Model A market − Model B fundamentals)")
-    print("  Positive edge = market rates draw higher than fundamentals → value bet")
+    print("  Positive edge = market rates draw higher than fundamentals")
     print("═" * 76)
     print(f"  {len(results)} fixtures scanned  |  "
           f"{len(positive)} with edge ≥ {min_edge:.0%}  |  "
@@ -399,7 +378,7 @@ DEMO_FIXTURES = [
 
 def main():
     parser = argparse.ArgumentParser(
-        description="V4 Scanner — find HT draw value bets by inverted edge"
+        description="V4 Scanner — rank HT draw fixtures by inverted edge"
     )
     parser.add_argument("--demo",     action="store_true",
                         help="Run demo with example matches (no network needed)")

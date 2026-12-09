@@ -147,9 +147,7 @@ def _edge_explanation(result: Dict) -> str:
         return "No meaningful edge. Market and fundamentals roughly agree."
 
     return (f"{strength} between market and fundamentals. "
-            f"Market prices HT draw at {ma:.0%}, but team stats say {mb:.0%}. "
-            f"Historically, when fundamentals underrate the draw by this much, "
-            f"the actual draw rate beats the market.")
+            f"Market prices HT draw at {ma:.0%}, but team stats say {mb:.0%}.")
 
 
 def _team_tendency(team: str, df: pd.DataFrame, as_home: bool) -> str:
@@ -288,10 +286,6 @@ def print_picks_report(picks: List[Dict]) -> None:
         print(f"\n  Model A (market):       {p['model_a_prob']:.1%}")
         print(f"  Model B (fundamentals): {p['model_b_prob']:.1%}")
         print(f"    Dixon-Coles: {p['dc_draw_prob']:.1%}  |  Elo: {p['elo_draw_prob']:.1%}")
-
-        # Kelly
-        if p.get("kelly_25pct", 0) > 0:
-            print(f"\n  Suggested stake (quarter Kelly): {p['kelly_25pct']:.2%} of bankroll")
 
         # Recent results
         for side, label in [("home_recent", p["home_team"]), ("away_recent", p["away_team"])]:
