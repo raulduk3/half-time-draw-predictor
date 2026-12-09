@@ -131,7 +131,7 @@
   },
   "inverted_edge": {
     "definition": "Model A (market) \u2212 Model B (fundamentals)",
-    "signal": "Positive = market prices draw higher than fundamentals \u2192 value bet",
+    "signal": "Positive = market prices draw higher than fundamentals",
     "mean": -0.0031909531126599294,
     "std": 0.043751652926387496,
     "pct_gt_1": 0.44355781798170185,
@@ -140,102 +140,10 @@
     "pct_gt_5": 0.07353649308660659,
     "pct_gt_10": 0.0031299442801128157
   },
-  "backtest": [
-    {
-      "threshold": 0.01,
-      "n_bets": 12896,
-      "n_wins": 5659,
-      "win_rate": 0.4388182382133995,
-      "roi_flat": 0.46685794044665013,
-      "pnl_flat": 6020.6,
-      "pct_bets": 44.355781798170185,
-      "vs_baseline": -0.027304197546058118
-    },
-    {
-      "threshold": 0.02,
-      "n_bets": 9795,
-      "n_wins": 4321,
-      "win_rate": 0.4411434405308831,
-      "roi_flat": 0.4588575803981623,
-      "pnl_flat": 4494.51,
-      "pct_bets": 33.6898947513242,
-      "vs_baseline": -0.03530455759454593
-    },
-    {
-      "threshold": 0.03,
-      "n_bets": 5456,
-      "n_wins": 2402,
-      "win_rate": 0.4402492668621701,
-      "roi_flat": 0.43784274193548384,
-      "pnl_flat": 2388.87,
-      "pct_bets": 18.76590768384123,
-      "vs_baseline": -0.05631939605722441
-    },
-    {
-      "threshold": 0.04,
-      "n_bets": 4127,
-      "n_wins": 1809,
-      "win_rate": 0.43833292948873276,
-      "roi_flat": 0.44008238429852187,
-      "pnl_flat": 1816.2199999999998,
-      "pct_bets": 14.194813235192955,
-      "vs_baseline": -0.05407975369418638
-    },
-    {
-      "threshold": 0.05,
-      "n_bets": 2138,
-      "n_wins": 949,
-      "win_rate": 0.4438727782974743,
-      "roi_flat": 0.42148737137511694,
-      "pnl_flat": 901.14,
-      "pct_bets": 7.353649308660659,
-      "vs_baseline": -0.07267476661759131
-    },
-    {
-      "threshold": 0.06,
-      "n_bets": 1411,
-      "n_wins": 645,
-      "win_rate": 0.4571226080793763,
-      "roi_flat": 0.4492841956059533,
-      "pnl_flat": 633.94,
-      "pct_bets": 4.853133383779322,
-      "vs_baseline": -0.044877942386754965
-    },
-    {
-      "threshold": 0.08,
-      "n_bets": 429,
-      "n_wins": 203,
-      "win_rate": 0.4731934731934732,
-      "roi_flat": 0.45589743589743587,
-      "pnl_flat": 195.57999999999998,
-      "pct_bets": 1.475545160624613,
-      "vs_baseline": -0.038264702095272385
-    },
-    {
-      "threshold": 0.1,
-      "n_bets": 91,
-      "n_wins": 45,
-      "win_rate": 0.4945054945054945,
-      "roi_flat": 0.4674725274725275,
-      "pnl_flat": 42.54,
-      "pct_bets": 0.3129944280112816,
-      "vs_baseline": -0.026689610520180762
-    }
-  ],
-  "baseline_roi": 0.49416213799270825,
   "validation": {
     "permutation_test": {
       "mean_auc": 0.5003304242220097,
       "std": 0.0031252108562360103,
-      "pass": true
-    },
-    "bootstrap_roi": {
-      "n_bets": 5456,
-      "pct_profitable": 1.0,
-      "ci_95": [
-        0.39291174853372435,
-        0.4833976814516128
-      ],
       "pass": true
     },
     "temporal_stability": [
