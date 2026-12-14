@@ -50,6 +50,7 @@ np.random.seed(42)
 sys.path.insert(0, ".")
 
 from src.features import XG_ROLLING_FEATURES
+from src import v4_steps as steps
 from src.history import dataset_path
 
 
@@ -109,10 +110,7 @@ print("=" * 72)
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[1] Loading data...")
 df = pd.read_parquet(DATA_PATH)
-df = df[df["Date"] <= TODAY].copy()
-df = df.dropna(subset=[TARGET, "B365H", "B365D", "B365A"]).copy()
-df = df[~df["ft_only"].astype(str).isin(["True", "1"])].copy()   # Only rows with actual HT data
-df = df.sort_values("Date").reset_index(drop=True)
+df = steps.clean_training_rows(df, TODAY)
 
 print(f"    Shape: {df.shape}   HT draw rate: {df[TARGET].mean():.1%}")
 print(f"    Date range: {df['Date'].min().date()} → {df['Date'].max().date()}")
@@ -120,27 +118,7 @@ print(f"    Leagues: {df['league'].nunique() if 'league' in df.columns else 'N/A
 
 # Engineer Model A features from multiple bookmakers
 print("\n[1b] Engineering multi-bookmaker features...")
-# B365 log-odds (always available)
-for col, src in [("log_home_win_odds", "B365H"), ("log_draw_odds", "B365D"), ("log_away_win_odds", "B365A")]:
-    if col not in df.columns and src in df.columns:
-        df[col] = np.log(df[src].clip(lower=1.01))
-
-# Pinnacle log-odds
-for col, src in [("log_ps_home", "PSH"), ("log_ps_draw", "PSD"), ("log_ps_away", "PSA")]:
-    if src in df.columns:
-        df[col] = np.log(df[src].clip(lower=1.01))
-
-# Market average log-odds
-for col, src in [("log_avg_home", "AvgH"), ("log_avg_draw", "AvgD"), ("log_avg_away", "AvgA")]:
-    if src in df.columns:
-        df[col] = np.log(df[src].clip(lower=1.01))
-
-# Multi-book disagreement: spread between max and min draw odds across available books
-draw_cols = [c for c in ["B365D", "PSD", "BWD", "IWD", "WHD"] if c in df.columns]
-if len(draw_cols) >= 2:
-    draw_matrix = df[draw_cols]
-    df["odds_spread_draw"] = draw_matrix.max(axis=1) - draw_matrix.min(axis=1)
-    print(f"    odds_spread_draw: computed from {len(draw_cols)} books ({draw_cols})")
+df = steps.engineer_market_features(df)
 
 # Report coverage
 for f in MODEL_A_FEATURES:
