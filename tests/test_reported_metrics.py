@@ -33,3 +33,8 @@ class ReportedMetrics(unittest.TestCase):
         np.testing.assert_array_equal(constant, [.25] * 4)
         self.assertEqual(steps.scores(test, constant)[1], (3 * .75**2 + .25**2) / 4)
         self.assertEqual(steps.scores(train, constant)[1], .25 * .75)
+
+    def test_auc_matches_hand_count_with_ties(self):
+        # The first positive beats both negatives. The other ties one and loses to one.
+        auc, _ = steps.scores([1, 0, 1, 0], [.9, .6, .3, .3])
+        self.assertEqual(auc, (2 + .5) / 4)
