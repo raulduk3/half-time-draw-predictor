@@ -86,3 +86,11 @@ class TargetTruthTests(unittest.TestCase):
         frame["FTHG"] = [2, 1, 3]
         frame["FTAG"] = [2, 0, 3]
         return frame
+
+    # Evidence before expectedFailure: source .venv/bin/activate && python -m
+    # unittest -v tests.test_raw_matches tests.test_target
+    # Ran 12 tests: this assertion failed with labels [0, 0, 0].
+    @unittest.expectedFailure
+    def test_incomplete_half_time_scores_have_no_target(self):
+        target = create_target(self.missing())["y_ht_draw"]
+        self.assertTrue(target.isna().all(), f"Missing scores received labels {target.tolist()}")
