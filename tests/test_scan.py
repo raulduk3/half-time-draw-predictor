@@ -84,3 +84,26 @@ class ScanTests(unittest.TestCase):
         self.assertIn("Everton vs Man United", output)
         output, _ = self.cli(*args, "--min-edge", "1")
         self.assertNotIn("Everton vs Man United", output)
+
+    def test_picks_include_league_and_recent_results(self):
+        from src.picks import build_picks_report
+
+        data = ("Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\n"
+                "E0,31/12/2099,Everton,Man United,3.7,3.75,1.91\n").encode("utf-8-sig")
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(data)):
+            picks = build_picks_report(min_edge=-1, top_n=1)
+        self.assertEqual(len(picks), 1)
+        context = picks[0]["context"]
+        self.assertEqual(context["league"]["name"], "Premier League")
+        self.assertEqual(len(context["home_recent"]), 5)
+        self.assertEqual(len(context["away_recent"]), 5)
+        self.assertGreater(context["h2h"]["meetings"], 0)
+        json.dumps(picks, allow_nan=False)
+
+    def test_optional_odds_outage_keeps_predictions(self):
+        with patch.dict(os.environ, {"ODDS_API_KEY": "unused"}), \
+             patch("src.odds_api.fetch_all_soccer_ht_odds", side_effect=OSError("offline")):
+            output, errors = self.cli("--match", "Everton", "Man United", "3.7", "3.75", "1.91",
+                                      "E0", "--json", "--show-pass")
+        self.assertEqual(len(json.loads(output)), 1)
+        self.assertIn("offline", errors)
