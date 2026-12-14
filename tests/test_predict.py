@@ -35,3 +35,9 @@ class PredictionTests(unittest.TestCase):
         self.assertEqual(last.home_as_r5, 12)
         self.assertEqual(last.home_days_since_last, 3)
         self.assertEqual(result.iloc[1].away_gf_r5, 1)
+
+    def test_leeds_united_matches_leeds(self):
+        from src.utils import resolve_team_name
+
+        self.assertEqual(resolve_team_name("Leeds United", ["Leeds", "DC United"]), "Leeds")
+        self.assertEqual(resolve_team_name("Man United", ["Man City", "Man United"]), "Man United")
