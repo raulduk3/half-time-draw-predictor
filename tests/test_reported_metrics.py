@@ -42,3 +42,13 @@ class ReportedMetrics(unittest.TestCase):
     def test_brier_matches_hand_calculation(self):
         _, brier = steps.scores([1, 0, 1, 0], [.9, .6, .3, .3])
         self.assertAlmostEqual(brier, (.01 + .36 + .49 + .09) / 4)
+
+    def test_scores_use_aligned_test_labels_and_probabilities(self):
+        odds = pd.DataFrame({"B365H": [2., 2., 4.], "B365D": [4., np.nan, 2.], "B365A": 4.})
+        y = np.array([0, 0, 1])
+        _, valid, auc, brier = steps.market_scores(odds, y)
+        np.testing.assert_array_equal(valid, [True, False, True])
+        self.assertEqual((auc, brier), (1., .15625))
+        _, calibrated = steps.calibrate([.1, .2, .3, .4], [0, 1, 0, 1], [.1, .2, .4])
+        np.testing.assert_allclose(calibrated, [.01, .5, .99])
+        self.assertAlmostEqual(steps.scores(y, calibrated)[1], (.0001 + .25 + .0001) / 3)
