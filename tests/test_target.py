@@ -107,3 +107,10 @@ class TargetTruthTests(unittest.TestCase):
         parsed = update._read_results(frame.to_csv(index=False, date_format="%d/%m/%Y").encode())
         self.assertEqual(len(parsed), 6)
         self.assertTrue(parsed[["HTHG", "HTAG"]].notna().all().all())
+
+    def test_referee_fit_excludes_incomplete_scores(self):
+        frame = pd.concat([self.complete, self.missing()], ignore_index=True)
+        fitted = RefereeModel(min_matches=1).fit(frame)
+        self.assertEqual(fitted.global_stats_["n_matches"], 6)
+        self.assertEqual(fitted.global_draw_rate_, 0.5)
+        self.assertTrue(all(profile["n_matches"] == 1 for profile in fitted.profiles_.values()))
