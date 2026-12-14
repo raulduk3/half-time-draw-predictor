@@ -98,3 +98,28 @@ class RawMatchTruthTests(unittest.TestCase):
                   "B365H", "B365D", "B365A", "PSH", "PSD", "PSA",
                   "log_home_win_odds", "log_draw_odds", "log_away_win_odds"]
         pd.testing.assert_frame_equal(updated[fields], built[fields], check_dtype=False)
+
+    def test_market_features_match_raw_odds(self):
+        from src.v4_steps import engineer_market_features
+
+        frame = self.matches.copy()
+        frame["AvgH"], frame["AvgD"], frame["AvgA"] = [2.2, 3.3, 4.4], 3.25, 2.75
+        frame["BWD"], frame["IWD"], frame["WHD"] = 3.7, [3.2, np.nan, 3.8], 3.4
+        original = frame.copy(deep=True)
+        result = engineer_market_features(features.transform_odds(frame))
+        for source, transformed in [
+            ("B365H", "log_home_win_odds"), ("B365D", "log_draw_odds"),
+            ("B365A", "log_away_win_odds"), ("PSH", "log_ps_home"),
+            ("PSD", "log_ps_draw"), ("PSA", "log_ps_away"),
+            ("AvgH", "log_avg_home"), ("AvgD", "log_avg_draw"),
+            ("AvgA", "log_avg_away"),
+        ]:
+            self.assertEqual(result[source].tolist(), frame[source].tolist())
+            np.testing.assert_allclose(result[transformed], [math.log(x) for x in frame[source]], atol=1e-12)
+        # Independent spreads use all five prices and ignore a missing quote.
+        np.testing.assert_allclose(result["odds_spread_draw"], [0.5, 0.7, 0.55], atol=1e-12)
+        pd.testing.assert_frame_equal(frame, original)
+
+
+if __name__ == "__main__":
+    unittest.main()
