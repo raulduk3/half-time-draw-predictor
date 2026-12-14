@@ -34,9 +34,10 @@ class DixonColesTests(unittest.TestCase):
         def objective(params):
             return model._loss_and_gradient(params, home, away, home_idx, away_idx, weights)
 
-        for rho in (-0.08, 0.0, 0.95):
+        for rho, expected_loss in [(-0.08, 3.2203130918), (0.0, 3.2136946555), (0.95, 4.6956085090)]:
             x[-1] = rho
-            _, gradient = objective(x)
+            loss, gradient = objective(x)
+            self.assertAlmostEqual(loss, expected_loss, places=9)
             step = 1e-6
             numerical = [
                 (objective(x + dx)[0] - objective(x - dx)[0]) / (2 * step)
