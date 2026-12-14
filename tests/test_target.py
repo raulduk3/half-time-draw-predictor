@@ -1,0 +1,67 @@
+"""Target truth checks use fixed complete, missing and proxy scores."""
+
+import io
+import math
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+from src import elo as elo_module
+from src import update_data as update
+from src.dixon_coles import DixonColesEnsemble
+from src.features import create_target
+from src.referee_model import RefereeModel, load_efl_raw
+
+
+class TargetTruthTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.enterContext(redirect_stderr(io.StringIO()))
+        self.enterContext(patch("urllib.request.urlopen", side_effect=AssertionError("No network")))
+        today = self.enterContext(patch.object(update, "date"))
+        today.today.return_value = date(2024, 3, 1)
+        self.complete = pd.DataFrame({
+            "Date": pd.date_range("2024-01-01", periods=6),
+            "HomeTeam": ["A", "B", "C", "A", "B", "C"],
+            "AwayTeam": ["B", "C", "A", "C", "A", "B"],
+            "HTHG": [0, 1, 2, 0, 3, 1], "HTAG": [0, 0, 2, 1, 3, 2],
+            "FTHG": [2, 1, 4, 2, 3, 2], "FTAG": [0, 1, 2, 2, 4, 2],
+            "league": "E0", "Referee": [f"Ref {i}" for i in range(6)],
+            "B365H": 2.0, "B365D": 3.5, "B365A": 4.0,
+        })
+
+    def incremental(self, frame):
+        # Supply synthetic rows at the offline parser boundary; no updater command runs.
+        frame = frame.copy()
+        frame["y_ht_draw"] = np.nan
+        frame["ft_only"] = False
+        for name in ("log_home_win_odds", "log_draw_odds", "log_away_win_odds"):
+            frame[name] = np.nan
+        seed = self.root / "seed.parquet"
+        frame.iloc[:0].to_parquet(seed, index=False)
+        with patch.object(update, "find_new_matches", return_value=frame.copy()):
+            return update.incremental_update(seed)
+
+    def raw(self, frame):
+        path = self.root / "E1_synthetic.csv"
+        frame.to_csv(path, index=False, date_format="%d/%m/%Y")
+        return load_efl_raw(str(self.root))
+
+    def test_target_depends_only_on_half_time_goals(self):
+        expected = np.array([1, 0, 1, 0, 1, 0])
+        first = create_target(self.complete)
+        reversed_ft = self.complete.copy()
+        # Each complete row changes whether the full-time scores are equal.
+        reversed_ft["FTHG"] = [0, 3, 2, 5, 1, 4]
+        reversed_ft["FTAG"] = [0, 1, 2, 3, 1, 2]
+        second = create_target(reversed_ft)
+        np.testing.assert_array_equal(first["y_ht_draw"], expected)
+        np.testing.assert_array_equal(second["y_ht_draw"], expected)
+        self.assertNotIn("y_ht_draw", self.complete)
