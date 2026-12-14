@@ -35,8 +35,8 @@ python src/tracker.py stats
 
 **Two models, one signal:**
 
-- **Model A (Market)** — LogisticRegression on B365 log-odds. Mirrors what bookmakers think P(HT draw) is. AUC: 0.557.
-- **Model B (Fundamentals)** — XGBoost on 42 non-odds features: rolling team stats (shots, corners, fouls, cards), Dixon-Coles Poisson ratings, Elo strength, referee draw tendencies. AUC: 0.535.
+- **Model A (Market)** — LogisticRegression on 7 odds features (B365 and Pinnacle log-odds, and the draw odds spread). Mirrors what bookmakers think P(HT draw) is. AUC: 0.558.
+- **Model B (Fundamentals)** — XGBoost on 50 non-odds features: rolling team stats (shots, corners, fouls, cards), rolling xG, Dixon-Coles Poisson ratings, Elo strength, referee draw tendencies. AUC: 0.534.
 
 **The Inverted Edge** = Model A − Model B. It is positive when the market prices a half-time draw higher than the fundamentals do.
 
@@ -112,11 +112,14 @@ Diagnostics route to stderr, so JSON pipes cleanly.
 ## Architecture
 
 ```
-MODEL A (Market)       — LR on 3 B365 log-odds
-MODEL B (Fundamentals) — XGBoost on 42 features:
-                         39 rolling stats (5-match window)
+MODEL A (Market)       — LR on 7 odds features
+                         (B365 and Pinnacle log-odds, draw odds spread)
+MODEL B (Fundamentals) — XGBoost on 50 features:
+                         39 base features (rolling stats over 5 matches,
+                         rest days, league codes)
+                         + 8 rolling xG features
                          + Dixon-Coles Poisson draw prob
-                         + Elo rating draw prob  
+                         + Elo rating draw prob
                          + Referee draw-rate adjustment
 
 INVERTED EDGE = A − B
@@ -126,7 +129,7 @@ INVERTED EDGE = A − B
 ### Sub-models
 
 - **Dixon-Coles**: Per-league bivariate Poisson on HT scores. Time-decay weighted.
-- **Elo**: Rolling team strength with K=16, home advantage=50. P(draw) via logistic regression on Elo differential.
+- **Elo**: Rolling team strength with K=32, home advantage=50. P(draw) via logistic regression on Elo differential.
 - **Referee Model**: Bayesian per-referee draw-rate adjustment (chi-squared significance test, p < 0.10).
 
 ## Project Structure
