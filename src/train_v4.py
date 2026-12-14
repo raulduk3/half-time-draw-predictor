@@ -41,7 +41,7 @@ import optuna
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score, brier_score_loss, roc_curve
-from sklearn.preprocessing import StandardScaler
+
 
 warnings.filterwarnings("ignore")
 optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -73,32 +73,10 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-TARGET    = "y_ht_draw"
+TARGET = steps.TARGET
 TODAY     = pd.Timestamp.today().normalize()
 
-MODEL_A_FEATURES = [
-    "log_home_win_odds", "log_draw_odds", "log_away_win_odds",
-    # Pinnacle log-odds (sharpest book, lowest vig)
-    "log_ps_home", "log_ps_draw", "log_ps_away",
-    # Market average log-odds (consensus across books)
-    "log_avg_home", "log_avg_draw", "log_avg_away",
-    # Multi-book disagreement signal
-    "odds_spread_draw",
-]
-ODDS_KEYWORDS    = ["odds", "PSC", "MaxC", "AvgC", "BFEC", "log_ps_", "log_avg_", "odds_spread"]
-# Raw odds columns to exclude from Model B candidate features
-RAW_ODDS_COLS    = {
-    "B365H", "B365D", "B365A", "PSH", "PSD", "PSA",
-    "MaxH", "MaxD", "MaxA", "AvgH", "AvgD", "AvgA",
-    "BWH", "BWD", "BWA", "IWH", "IWD", "IWA", "WHH", "WHD", "WHA",
-}
-EXCLUDE_COLS     = {
-    "Date", "HomeTeam", "AwayTeam", "HTHG", "HTAG", "FTHG", "FTAG",
-    "HS", "AS", "HST", "AST", "HC", "AC", "HF", "AF", "HY", "AY", "HR", "AR",
-    "league", "season", "country", "league_tier", "league_name",
-    TARGET, "ft_only", "Referee",
-} | RAW_ODDS_COLS
-COVERAGE_THRESHOLD = 0.55
+MODEL_A_FEATURES = steps.MODEL_A_FEATURES
 
 # ── Banner ─────────────────────────────────────────────────────────────────────
 print("=" * 72)
@@ -133,34 +111,14 @@ for f in MODEL_A_FEATURES:
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[2] Classifying features...")
 
-candidate_cols = [c for c in df.columns if c not in EXCLUDE_COLS]
-coverage       = {c: df[c].notna().mean() for c in candidate_cols}
-odds_features  = [c for c in candidate_cols if any(k in c for k in ODDS_KEYWORDS)]
-non_odds_cands = [c for c in candidate_cols if c not in odds_features]
-model_b_base   = [c for c in non_odds_cands if coverage.get(c, 0) >= COVERAGE_THRESHOLD]
-
-print(f"    Candidate columns: {len(candidate_cols)}")
-print(f"    Odds features: {len(odds_features)}")
-print(f"    Model B base features: {len(model_b_base)} (coverage ≥ {COVERAGE_THRESHOLD:.0%})")
-
-# VALIDATION 2: Leakage check
-print("\n  ── VALIDATION 2: Leakage check (no odds in Model B) ──")
-for f in model_b_base:
-    if any(k in f for k in ODDS_KEYWORDS):
-        raise ValueError(f"ODDS LEAK DETECTED in Model B: '{f}'")
-print(f"  ✓ PASS: All {len(model_b_base)} Model B features verified odds-free")
+model_b_base = steps.select_model_b_features(df)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. TEMPORAL SPLIT 70 / 15 / 15
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[3] Temporal split 70/15/15...")
 n = len(df)
-t = int(n * 0.70)
-v = int(n * 0.85)
-
-train_df = df.iloc[:t].copy()
-val_df   = df.iloc[t:v].copy()
-test_df  = df.iloc[v:].copy()
+train_df, val_df, test_df = steps.split_rows(df)
 
 print(f"    Train: {len(train_df):,}  {train_df['Date'].min().date()} → {train_df['Date'].max().date()}")
 print(f"    Val:   {len(val_df):,}  {val_df['Date'].min().date()} → {val_df['Date'].max().date()}")
@@ -222,39 +180,23 @@ print(f"      ({len(model_b_base)} rolling stats + {len(xg_extra)} xG features"
 print("\n[6] Building feature arrays...")
 
 # Filter Model A features to those with >10% coverage in training data
-active_a_features = [f for f in MODEL_A_FEATURES if f in train_df.columns and train_df[f].notna().mean() > 0.10]
-print(f"    Model A features (active): {len(active_a_features)} of {len(MODEL_A_FEATURES)}")
-for f in active_a_features:
-    cov = train_df[f].notna().mean()
-    print(f"      {f}: {cov:.0%} coverage")
-MODEL_A_FEATURES = active_a_features
+MODEL_A_FEATURES = steps.select_market_features(train_df, MODEL_A_FEATURES)
 
-train_medians_a = {c: float(train_df[c].median()) for c in MODEL_A_FEATURES}
-# xG features default to 0.0 median when entirely missing (pre-merge datasets)
-train_medians_b = {
-    c: (float(train_df[c].median()) if c in train_df.columns and train_df[c].notna().any() else 0.0)
-    for c in model_b_features
-}
+train_medians_a, train_medians_b = steps.training_medians(
+    train_df, MODEL_A_FEATURES, model_b_features
+)
 
-def build_X(split_df: pd.DataFrame, features: list, medians: dict) -> np.ndarray:
-    X = np.zeros((len(split_df), len(features)), dtype=np.float32)
-    for j, col in enumerate(features):
-        vals = pd.to_numeric(split_df[col], errors="coerce").values if col in split_df.columns else np.full(len(split_df), np.nan)
-        X[:, j] = np.where(np.isfinite(vals), vals, medians.get(col, 0.0))
-    return X
 
-Xa_tr = build_X(train_df, MODEL_A_FEATURES, train_medians_a)
-Xa_va = build_X(val_df,   MODEL_A_FEATURES, train_medians_a)
-Xa_te = build_X(test_df,  MODEL_A_FEATURES, train_medians_a)
 
-Xb_tr = build_X(train_df, model_b_features, train_medians_b)
-Xb_va = build_X(val_df,   model_b_features, train_medians_b)
-Xb_te = build_X(test_df,  model_b_features, train_medians_b)
+Xa_tr = steps.build_X(train_df, MODEL_A_FEATURES, train_medians_a)
+Xa_va = steps.build_X(val_df,   MODEL_A_FEATURES, train_medians_a)
+Xa_te = steps.build_X(test_df,  MODEL_A_FEATURES, train_medians_a)
 
-scaler_a = StandardScaler()
-Xa_tr_s  = scaler_a.fit_transform(Xa_tr)
-Xa_va_s  = scaler_a.transform(Xa_va)
-Xa_te_s  = scaler_a.transform(Xa_te)
+Xb_tr = steps.build_X(train_df, model_b_features, train_medians_b)
+Xb_va = steps.build_X(val_df,   model_b_features, train_medians_b)
+Xb_te = steps.build_X(test_df,  model_b_features, train_medians_b)
+
+scaler_a, Xa_tr_s, Xa_va_s, Xa_te_s = steps.scale_market(Xa_tr, Xa_va, Xa_te)
 
 print(f"    Xa: {Xa_tr.shape[1]} features  |  Xb: {Xb_tr.shape[1]} features")
 
