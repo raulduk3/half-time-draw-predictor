@@ -132,3 +132,40 @@ class TargetTruthTests(unittest.TestCase):
         # All retained positions, across 70/15/15 partitions, have actual HT scores.
         for part in (selected.iloc[:4], selected.iloc[4:5], selected.iloc[5:]):
             self.assertTrue(part[["HTHG", "HTAG"]].notna().all().all())
+
+    def test_elo_proxy_updates_ratings_only(self):
+        proxies = self.complete.iloc[:4].copy()
+        proxies["Date"] = pd.date_range("2024-02-01", periods=4)
+        proxies["league"] = ["USA_MLS", "USA_MLS", "MEX_LigaMX", "MEX_LigaMX"]
+        proxies["HomeTeam"] = ["MLS H", "MLS A", "MEX H", "MEX A"]
+        proxies["AwayTeam"] = ["MLS A", "MLS H", "MEX A", "MEX H"]
+        proxies[["HTHG", "HTAG"]] = np.nan
+        proxies["FTHG"], proxies["FTAG"] = [3, 0, 2, 1], [1, 2, 0, 4]
+        frame = pd.concat([self.complete, proxies], ignore_index=True)
+        original = frame.copy(deep=True)
+        captured = []
+        real_fit = elo_module.LogisticRegression.fit
+
+        def record_fit(model, matrix, labels, *args, **kwargs):
+            captured.append((matrix.copy(), labels.copy()))
+            return real_fit(model, matrix, labels, *args, **kwargs)
+
+        with patch.object(elo_module.LogisticRegression, "fit", autospec=True, side_effect=record_fit):
+            fitted = elo_module.EloRatingSystem().fit(frame)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0][0].shape[0], 6)
+        np.testing.assert_array_equal(captured[0][1], [1, 0, 1, 0, 1, 0])
+        self.assertEqual(len(fitted.train_preds_), 6)
+        first_expected = 1.0 / (1.0 + 10.0 ** (-50.0 / 400.0))
+        after_home = 1500.0 + 32.0 * (1.0 - first_expected)
+        after_away = 1500.0 - 32.0 * (1.0 - first_expected)
+        second_expected = 1.0 / (1.0 + 10.0 ** ((after_home - after_away - 50.0) / 400.0))
+        expected_home = after_home + 32.0 * second_expected
+        expected_away = after_away - 32.0 * second_expected
+        for prefix in ("MLS", "MEX"):
+            home, away = prefix + " H", prefix + " A"
+            self.assertAlmostEqual(fitted.ratings_[home], expected_home)
+            self.assertAlmostEqual(fitted.ratings_[away], expected_away)
+            self.assertEqual(len(fitted.history_[home]), 2)
+            self.assertEqual(len(fitted.history_[away]), 2)
+        pd.testing.assert_frame_equal(frame, original)
