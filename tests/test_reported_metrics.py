@@ -38,3 +38,7 @@ class ReportedMetrics(unittest.TestCase):
         # The first positive beats both negatives. The other ties one and loses to one.
         auc, _ = steps.scores([1, 0, 1, 0], [.9, .6, .3, .3])
         self.assertEqual(auc, (2 + .5) / 4)
+
+    def test_brier_matches_hand_calculation(self):
+        _, brier = steps.scores([1, 0, 1, 0], [.9, .6, .3, .3])
+        self.assertAlmostEqual(brier, (.01 + .36 + .49 + .09) / 4)
