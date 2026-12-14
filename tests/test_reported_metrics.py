@@ -25,3 +25,11 @@ class ReportedMetrics(unittest.TestCase):
         self.assertTrue(valid.all())
         self.assertEqual(auc, 1.)
         self.assertEqual(brier, (.25**2 + .50**2) / 2)
+
+    def test_constant_brier_uses_scored_sample_labels(self):
+        train = np.array([1, 0, 0, 0])
+        test = np.array([1, 1, 1, 0])
+        constant = steps.constant_forecast(train, test)
+        np.testing.assert_array_equal(constant, [.25] * 4)
+        self.assertEqual(steps.scores(test, constant)[1], (3 * .75**2 + .25**2) / 4)
+        self.assertEqual(steps.scores(train, constant)[1], .25 * .75)
