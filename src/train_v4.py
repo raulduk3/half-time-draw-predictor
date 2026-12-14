@@ -38,9 +38,7 @@ import matplotlib.pyplot as plt
 import lightgbm as lgb
 import xgboost as xgb
 import optuna
-from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score, brier_score_loss, roc_curve
+from sklearn.metrics import roc_auc_score, roc_curve
 
 
 warnings.filterwarnings("ignore")
@@ -205,19 +203,7 @@ print(f"    Xa: {Xa_tr.shape[1]} features  |  Xb: {Xb_tr.shape[1]} features")
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[7] Market baseline (B365 normalized implied probability)...")
 
-def normalized_draw_prob(df_s: pd.DataFrame) -> np.ndarray:
-    h = pd.to_numeric(df_s["B365H"], errors="coerce").values
-    d = pd.to_numeric(df_s["B365D"], errors="coerce").values
-    a = pd.to_numeric(df_s["B365A"], errors="coerce").values
-    with np.errstate(divide="ignore", invalid="ignore"):
-        total = (1/h) + (1/d) + (1/a)
-        prob  = (1/d) / total
-    return prob
-
-mkt_test_raw = normalized_draw_prob(test_df)
-valid_m = np.isfinite(mkt_test_raw) & (mkt_test_raw > 0)
-mkt_auc   = roc_auc_score(y_test[valid_m], mkt_test_raw[valid_m])
-mkt_brier = brier_score_loss(y_test[valid_m], mkt_test_raw[valid_m])
+mkt_test_raw, valid_m, mkt_auc, mkt_brier = steps.market_scores(test_df, y_test)
 print(f"    Market (B365 normalized) — AUC: {mkt_auc:.4f}, Brier: {mkt_brier:.4f}  (n={valid_m.sum():,})")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -225,8 +211,7 @@ print(f"    Market (B365 normalized) — AUC: {mkt_auc:.4f}, Brier: {mkt_brier:.
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[8] Training Model A (Market LR on 3 log-odds features)...")
 
-lr_a = LogisticRegression(C=0.1, max_iter=2000, random_state=42, solver="lbfgs")
-lr_a.fit(Xa_tr_s, y_train)
+lr_a = steps.fit_market(Xa_tr_s, y_train)
 
 pa_tr = lr_a.predict_proba(Xa_tr_s)[:, 1]
 pa_va = lr_a.predict_proba(Xa_va_s)[:, 1]
@@ -237,12 +222,8 @@ a_va_auc = roc_auc_score(y_val,   pa_va)
 a_te_auc = roc_auc_score(y_test,  pa_te)
 print(f"    Model A (raw) — train: {a_tr_auc:.4f}, val: {a_va_auc:.4f}, test: {a_te_auc:.4f}")
 
-iso_a = IsotonicRegression(out_of_bounds="clip")
-iso_a.fit(pa_va, y_val)
-pa_te_cal = np.clip(iso_a.predict(pa_te), 0.01, 0.99)
-
-a_te_auc_cal   = roc_auc_score(y_test, pa_te_cal)
-a_te_brier_cal = brier_score_loss(y_test, pa_te_cal)
+iso_a, pa_te_cal = steps.calibrate(pa_va, y_val, pa_te)
+a_te_auc_cal, a_te_brier_cal = steps.scores(y_test, pa_te_cal)
 print(f"    Model A (calibrated) — test AUC: {a_te_auc_cal:.4f}, Brier: {a_te_brier_cal:.4f}")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -362,12 +343,8 @@ else:
     pb_b_te      = pb_xgb_te
     print(f"    → Using XGBoost (val AUC {b_xgb_va_auc:.4f} > LGB {b_lgb_va_auc:.4f})")
 
-iso_b = IsotonicRegression(out_of_bounds="clip")
-iso_b.fit(pb_b_va, y_val)
-pb_b_te_cal = np.clip(iso_b.predict(pb_b_te), 0.01, 0.99)
-
-b_te_auc_cal   = roc_auc_score(y_test, pb_b_te_cal)
-b_te_brier_cal = brier_score_loss(y_test, pb_b_te_cal)
+iso_b, pb_b_te_cal = steps.calibrate(pb_b_va, y_val, pb_b_te)
+b_te_auc_cal, b_te_brier_cal = steps.scores(y_test, pb_b_te_cal)
 print(f"    Model B ({best_b_name}, calibrated) — AUC: {b_te_auc_cal:.4f}, Brier: {b_te_brier_cal:.4f}")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -377,7 +354,7 @@ print("\n[12] Inverted edge analysis (Model A − Model B on test set)...")
 
 # INVERTED EDGE: pa_cal - pb_cal
 # Positive = market prices draw higher than fundamentals
-inverted_edge = pa_te_cal - pb_b_te_cal
+inverted_edge = steps.edge(pa_te_cal, pb_b_te_cal)
 
 print(f"    Inverted edge statistics:")
 print(f"      Mean:  {inverted_edge.mean():+.4f}")
@@ -494,7 +471,7 @@ if "league" in test_df.columns:
 
 # TEST 7: Naive baseline
 print("\n  ── TEST 7: Naive baseline comparison ──")
-naive_pred = np.full(len(y_test), y_train.mean())
+naive_pred = steps.constant_forecast(y_train, y_test)
 naive_auc  = roc_auc_score(y_test, naive_pred)
 print(f"  Naive (constant = train draw rate {y_train.mean():.3f}) AUC: {naive_auc:.4f}")
 print(f"  Model A vs naive: {a_te_auc_cal - naive_auc:+.4f}")

@@ -3,7 +3,9 @@
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import roc_auc_score
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score, brier_score_loss
 
 from src.dixon_coles import DixonColesEnsemble
 from src.elo import EloRatingSystem, tune_k_factor
@@ -241,3 +243,45 @@ def scale_market(Xa_tr, Xa_va, Xa_te):
     Xa_va_s  = scaler_a.transform(Xa_va)
     Xa_te_s  = scaler_a.transform(Xa_te)
     return scaler_a, Xa_tr_s, Xa_va_s, Xa_te_s
+
+
+def normalized_draw_prob(df_s: pd.DataFrame) -> np.ndarray:
+    h = pd.to_numeric(df_s["B365H"], errors="coerce").values
+    d = pd.to_numeric(df_s["B365D"], errors="coerce").values
+    a = pd.to_numeric(df_s["B365A"], errors="coerce").values
+    with np.errstate(divide="ignore", invalid="ignore"):
+        total = (1/h) + (1/d) + (1/a)
+        prob  = (1/d) / total
+    return prob
+
+
+def scores(labels, probabilities):
+    return roc_auc_score(labels, probabilities), brier_score_loss(labels, probabilities)
+
+
+def market_scores(test_df, y_test):
+    mkt_test_raw = normalized_draw_prob(test_df)
+    valid_m = np.isfinite(mkt_test_raw) & (mkt_test_raw > 0)
+    auc, brier = scores(y_test[valid_m], mkt_test_raw[valid_m])
+    return mkt_test_raw, valid_m, auc, brier
+
+
+def fit_market(Xa_tr_s, y_train):
+    lr_a = LogisticRegression(C=0.1, max_iter=2000, random_state=42, solver="lbfgs")
+    lr_a.fit(Xa_tr_s, y_train)
+    return lr_a
+
+
+def calibrate(validation, y_val, test):
+    calibrator = IsotonicRegression(out_of_bounds="clip")
+    calibrator.fit(validation, y_val)
+    calibrated = np.clip(calibrator.predict(test), 0.01, 0.99)
+    return calibrator, calibrated
+
+
+def edge(pa_te_cal, pb_b_te_cal):
+    return pa_te_cal - pb_b_te_cal
+
+
+def constant_forecast(y_train, y_test):
+    return np.full(len(y_test), y_train.mean())
