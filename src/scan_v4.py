@@ -155,7 +155,12 @@ def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
         return results
 
     print("  Fetching real HT draw odds...", file=sys.stderr)
-    ht_odds = fetch_all_soccer_ht_odds()
+    try:
+        leagues = sorted({r["league"] for r in results if r["league"]})
+        ht_odds = fetch_all_soccer_ht_odds(leagues=leagues or None)
+    except (OSError, ValueError) as error:
+        print(f"  Warning: optional half-time odds unavailable: {error}", file=sys.stderr)
+        return results
     if not ht_odds:
         return results
 

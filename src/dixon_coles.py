@@ -46,9 +46,8 @@ def tau(h: float, a: float, lam: float, mu: float, rho: float) -> float:
     return 1.0
 
 
-def _tau_slope(h: np.ndarray, a: np.ndarray,
+def _tau_rho_derivative(h: np.ndarray, a: np.ndarray,
                lam: np.ndarray, mu: np.ndarray) -> np.ndarray:
-    """Derivative of the low-score correction with respect to rho, before clipping."""
     return np.select(
         [(h == 0) & (a == 0), (h == 0) & (a == 1),
          (h == 1) & (a == 0), (h == 1) & (a == 1)],
@@ -60,7 +59,7 @@ def _tau_slope(h: np.ndarray, a: np.ndarray,
 def tau_vec(h: np.ndarray, a: np.ndarray,
             lam: np.ndarray, mu: np.ndarray, rho: float) -> np.ndarray:
     """Vectorized tau for arrays of (h, a, lam, mu)."""
-    return np.maximum(1e-10, 1.0 + rho * _tau_slope(h, a, lam, mu))
+    return np.maximum(1e-10, 1.0 + rho * _tau_rho_derivative(h, a, lam, mu))
 
 
 # ── Per-league Dixon-Coles model ─────────────────────────────────────────────
@@ -112,7 +111,7 @@ class DixonColes:
         lam = np.exp(attack[hi_arr] + defense[ai_arr] + home_adv)
         mu = np.exp(attack[ai_arr] + defense[hi_arr])
 
-        slope = _tau_slope(h_arr, a_arr, lam, mu)
+        slope = _tau_rho_derivative(h_arr, a_arr, lam, mu)
         correction = np.maximum(1e-10, 1.0 + rho * slope)
         ll = np.log(correction) + poisson.logpmf(h_arr, lam) + poisson.logpmf(a_arr, mu)
 
@@ -191,10 +190,9 @@ class DixonColes:
 
         self.params_   = result.x
         attack, defense, home_adv, rho = self._decode(result.x)
-        # Opposite shifts preserve both rates and give the attack ratings a zero mean.
-        offset = attack.mean()
-        attack -= offset
-        defense += offset
+        mean_attack = attack.mean()
+        attack -= mean_attack
+        defense += mean_attack
         self.home_adv_ = home_adv
         self.rho_      = rho
         self.fitted_   = True
