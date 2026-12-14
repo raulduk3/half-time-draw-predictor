@@ -4,8 +4,8 @@ V4 Match Predictor — Half-Time Draw
 Unified, canonical prediction interface for the V4 two-model system.
 
 Architecture:
-  MODEL A — Market estimate: LogisticRegression on 3 B365 log-odds features
-  MODEL B — Fundamentals:    XGBoost on 42 non-odds stats (rolling + DC + Elo)
+  MODEL A — Market estimate: LogisticRegression on market features
+  MODEL B — Fundamentals:    XGBoost on team, league and referee statistics
   SIGNAL  — Inverted Edge = Model A − Model B
              Positive = market prices draw HIGHER than fundamentals
 
@@ -35,6 +35,11 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, ".")
+
+from src.history import LOCAL, UPDATED, MatchHistory, dataset_path
+
+DEFAULT_PATHS = "models/v4/v4_paths.json"
+
 
 class V4Predictor:
     """
@@ -67,14 +72,15 @@ class V4Predictor:
         self.elo       = None
         self.ref_model = None
 
+        self.history          = None
         self.mega_df          = None
         self.global_draw_rate = 0.42
 
     @classmethod
     def load(
         cls,
-        paths_file: str = "models/v4/v4_paths.json",
-        mega_path:  str = "data/processed/mega_dataset_v2.parquet",
+        paths_file: str = DEFAULT_PATHS,
+        mega_path: Optional[str] = None,
     ) -> "V4Predictor":
         p = cls()
 
@@ -85,6 +91,13 @@ class V4Predictor:
 
         with open(paths_file) as f:
             paths = json.load(f)
+
+        standard = Path(paths_file).resolve() == Path(DEFAULT_PATHS).resolve() and mega_path is None
+        if standard and UPDATED.is_file():
+            for key in ("dc_path", "elo_path", "referee_path"):
+                local = LOCAL / Path(paths[key]).name
+                if local.is_file():
+                    paths[key] = local
 
         # Model A
         with open(paths["model_a_lr"],         "rb") as f: p.lr_a      = pickle.load(f)
@@ -129,67 +142,35 @@ class V4Predictor:
             with open(ref_path, "rb") as f:
                 p.ref_model = pickle.load(f)
 
-        # Mega dataset for form lookup
-        mdp = paths.get("mega_dataset", mega_path)
-        if Path(mdp).exists():
-            p.mega_df = pd.read_parquet(mdp)
-            p.mega_df["Date"] = pd.to_datetime(p.mega_df["Date"])
-            p.mega_df = p.mega_df.sort_values("Date").reset_index(drop=True)
-            freshness = p.data_freshness()
-            if freshness:
-                print(f"  Dataset up to: {freshness.date()}", file=sys.stderr)
-
+        source = mega_path or (dataset_path() if standard else paths.get("mega_dataset"))
+        if not source or not Path(source).is_file():
+            raise FileNotFoundError(f"Match history unavailable: {source}. Restore the dataset or check the manifest.")
+        p.mega_df = pd.read_parquet(source)
+        p.mega_df["Date"] = pd.to_datetime(p.mega_df["Date"])
+        if p.mega_df.empty:
+            raise ValueError(f"No matches in {source}.")
+        p.history = MatchHistory(p.mega_df)
+        print(f"  Dataset up to: {p.data_freshness().date()}", file=sys.stderr)
         return p
 
     def data_freshness(self) -> Optional[pd.Timestamp]:
-        """Return the date of the most recent match in the mega dataset."""
-        if self.mega_df is None or len(self.mega_df) == 0:
+        if self.mega_df is None or self.mega_df.empty:
             return None
         return self.mega_df["Date"].max()
 
-    # ── Form lookup ───────────────────────────────────────────────────────────
-
-    def _get_team_form(self, team_name: str, as_home: bool) -> Dict[str, float]:
-        if self.mega_df is None:
-            return {}
-
+    def _get_team_form(self, team_name: str, as_home: bool, match_date=None) -> Dict[str, float]:
         from src.utils import resolve_team_name
-        all_teams = list(set(self.mega_df["HomeTeam"].tolist() + self.mega_df["AwayTeam"].tolist()))
-        resolved  = resolve_team_name(team_name, all_teams)
-        if not resolved:
+
+        team = resolve_team_name(team_name, list(self.history.teams))
+        if not team:
             return {}
-
-        if as_home:
-            rows = self.mega_df[self.mega_df["HomeTeam"] == resolved]
-        else:
-            rows = self.mega_df[self.mega_df["AwayTeam"] == resolved]
-
-        if len(rows) == 0:
-            return {}
-
-        latest = rows.iloc[-1]
-        result = {}
+        day = match_date if match_date is not None else pd.Timestamp.today().normalize()
+        form = self.history.form(team, day)
+        days = form.get("days_since_last")
+        if days is not None and days > 7:
+            print(f"  Last result for {team} was {days} days before the fixture.", file=sys.stderr)
         prefix = "home_" if as_home else "away_"
-        other  = "away_" if as_home else "home_"
-
-        for col in self.feat_b:
-            if col.startswith(prefix) or col.startswith(other) or col in [
-                "league_encoded", "country_encoded", "league_ht_draw_rate_historical",
-            ]:
-                if col in latest.index and pd.notna(latest[col]):
-                    result[col] = float(latest[col])
-
-        if "Date" in latest.index:
-            try:
-                days = (pd.Timestamp.today().normalize() - pd.to_datetime(latest["Date"])).days
-                result[f"{prefix}days_since_last"] = float(max(0, days))
-                if days > 7:
-                    last_date = pd.to_datetime(latest["Date"]).date()
-                    print(f"  ⚠️  Form data for {team_name} is {days} days old (last match: {last_date})", file=sys.stderr)
-            except Exception:
-                pass
-
-        return result
+        return {prefix + name: value for name, value in form.items()}
 
     # ── Core predict ──────────────────────────────────────────────────────────
 
@@ -202,13 +183,14 @@ class V4Predictor:
         b365a:     float,
         league:    str           = "",
         referee:   Optional[str] = None,
+        match_date: Optional[str] = None,
     ) -> Dict:
         import xgboost as xgb_lib
 
-        # ── Model A: log-odds → LR ────────────────────────────────────────────
-        log_h = np.log(b365h) if b365h > 1 else 0.0
-        log_d = np.log(b365d) if b365d > 1 else 0.0
-        log_a = np.log(b365a) if b365a > 1 else 0.0
+        if not all(np.isfinite(o) and o > 1 for o in (b365h, b365d, b365a)):
+            raise ValueError("Decimal odds must be finite and greater than 1.")
+        day = pd.Timestamp(match_date or pd.Timestamp.today()).normalize()
+        log_h, log_d, log_a = np.log([b365h, b365d, b365a])
 
         row_a = {
             "log_home_win_odds": log_h,
@@ -225,17 +207,15 @@ class V4Predictor:
         market_implied = float((1/b365d) / total) if total > 0 else self.global_draw_rate
 
         # ── Model B: fundamentals ─────────────────────────────────────────────
-        row_b: Dict[str, float] = {}
-        home_form = self._get_team_form(home_team, as_home=True)
-        away_form = self._get_team_form(away_team, as_home=False)
-        row_b.update(home_form)
-        row_b.update(away_form)
+        row_b = self.history.league_features(league, day)
+        row_b.update(self._get_team_form(home_team, as_home=True, match_date=day))
+        row_b.update(self._get_team_form(away_team, as_home=False, match_date=day))
 
         match_row = pd.DataFrame([{
             "HomeTeam": home_team,
             "AwayTeam": away_team,
             "league":   league,
-            "Date":     pd.Timestamp.today(),
+            "Date":     day,
             "B365H": b365h, "B365D": b365d, "B365A": b365a,
         }])
         if referee:
@@ -246,22 +226,11 @@ class V4Predictor:
         ref_adj  = 1.0
 
         if self.dc is not None:
-            try:
-                dc_prob = float(np.clip(self.dc.predict_draw(match_row)[0], 0.01, 0.99))
-            except Exception:
-                pass
-
+            dc_prob = float(np.clip(self.dc.predict_draw(match_row)[0], 0.01, 0.99))
         if self.elo is not None:
-            try:
-                elo_prob = float(np.clip(self.elo.predict_draw(match_row)[0], 0.01, 0.99))
-            except Exception:
-                pass
-
+            elo_prob = float(np.clip(self.elo.predict_draw(match_row)[0], 0.01, 0.99))
         if self.ref_model is not None and referee:
-            try:
-                ref_adj = float(np.clip(self.ref_model.predict_draw_adjustment(match_row)[0], 0.5, 2.0))
-            except Exception:
-                pass
+            ref_adj = float(np.clip(self.ref_model.predict_draw_adjustment(match_row)[0], 0.5, 2.0))
 
         row_b["dc_draw_prob"]  = dc_prob
         row_b["elo_draw_prob"] = elo_prob
@@ -271,11 +240,11 @@ class V4Predictor:
 
         if self.best_b == "LightGBM" and self.lgb_b is not None:
             pb_raw = float(self.lgb_b.predict(xb)[0])
-        elif self.xgb_b is not None:
+        elif self.best_b == "XGBoost" and self.xgb_b is not None:
             dmat   = xgb_lib.DMatrix(xb, feature_names=self.feat_b)
             pb_raw = float(self.xgb_b.predict(dmat)[0])
         else:
-            pb_raw = self.global_draw_rate
+            raise FileNotFoundError(f"Model B is unavailable: {self.best_b}")
 
         pb_cal = float(np.clip(self.iso_b.predict([pb_raw])[0], 0.01, 0.99))
 
@@ -406,6 +375,8 @@ Examples:
     else:
         parser.error("Provide odds via --odds H/D/A  OR  --b365h X --b365d X --b365a X")
 
+    if not all(np.isfinite(o) and o > 1 for o in (b365h, b365d, b365a)):
+        parser.error("Decimal odds must be finite and greater than 1.")
     print("Loading V4 predictor...", file=sys.stderr)
     predictor = V4Predictor.load(paths_file=args.paths)
 

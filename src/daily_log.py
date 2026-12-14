@@ -32,8 +32,10 @@ import numpy as np
 
 sys.path.insert(0, ".")
 
+from src.history import dataset_path
+
 PREDICTIONS_DIR = Path("data/predictions")
-MEGA_PATH = Path("data/processed/mega_dataset_v2.parquet")
+MEGA_PATH = dataset_path()
 
 
 def log_predictions() -> List[Dict]:

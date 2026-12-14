@@ -22,15 +22,15 @@ import argparse
 import json
 import sys
 from datetime import datetime
-from pathlib import Path
 from typing import Dict, List, Optional
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, ".")
 
-MEGA_PATH = Path("data/processed/mega_dataset_v2.parquet")
+from src.history import dataset_path
+
+MEGA_PATH = dataset_path()
 
 
 def _form_string(team: str, df: pd.DataFrame, n: int = 5) -> str:
@@ -119,7 +119,9 @@ def _league_context(league: str, df: pd.DataFrame) -> Dict:
     ht_rate = lg_ht["y_ht_draw"].mean()
 
     # This season's rate
-    this_season = lg_ht[lg_ht["Date"] >= "2025-07-01"]
+    today = pd.Timestamp.today()
+    start = pd.Timestamp(today.year - int(today.month < 7), 7, 1)
+    this_season = lg_ht[lg_ht["Date"] >= start]
     season_rate = this_season["y_ht_draw"].mean() if len(this_season) > 20 else None
 
     return {
@@ -188,7 +190,7 @@ def build_picks_report(min_edge: float = 0.01,
 
     # Filter
     picks = [r for r in results if r["inverted_edge"] >= min_edge]
-    if top_n:
+    if top_n is not None:
         picks = picks[:top_n]
 
     if not picks:
@@ -249,7 +251,7 @@ def print_picks_report(picks: List[Dict]) -> None:
         print()
 
         # Rating + Edge
-        print(f"  {p['rating']} {p['rating_icon']}  |  Edge: {p['edge_pct']:+.2f}%  |  Draw odds: {p['b365d']}")
+        print(f"  {p['rating']} {p['rating_icon']}  |  Edge: {p['edge_pct']:+.2f}%  |  FT draw odds: {p['b365d']}")
         print()
 
         # Edge explanation
@@ -315,6 +317,8 @@ def main():
                         help="Show only top N picks")
     args = parser.parse_args()
 
+    if args.top is not None and args.top < 0:
+        parser.error("--top must be non-negative")
     picks = build_picks_report(min_edge=args.min_edge, top_n=args.top)
 
     if args.json:

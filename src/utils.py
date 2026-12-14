@@ -42,6 +42,13 @@ def resolve_team_name(query: str, known_teams: List[str],
         if t.lower() == q_lower:
             return t
 
+    for suffix in (" united", " utd", " fc"):
+        if q_lower.endswith(suffix):
+            short = q_lower.removesuffix(suffix)
+            for team in known_teams:
+                if team.lower() == short:
+                    return team
+
     # 3. Acronym match: check if query (upper) matches acronym of any known team
     q_upper = query.upper().replace(" ", "")
     for t in known_teams:

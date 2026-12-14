@@ -63,3 +63,31 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(update.find_new_matches()["HomeTeam"].tolist(), ["Leeds"])
         with patch("urllib.request.urlopen", side_effect=HTTPError("", 304, "", {}, None)):
             self.assertEqual(update.download_current_season(), 0)
+
+    def test_full_refresh_and_deferred_refit_preserve_bundled_history(self):
+        seed = update.MEGA_PATH
+        data = pd.read_parquet(seed)
+        for name in ["HTHG", "HTAG", "FTHG", "FTAG", "y_ht_draw", "home_gf_r5"]:
+            data[name] = 1.0
+        data.to_parquet(seed)
+        original = seed.read_bytes()
+        cache = update.RAW_DIR / "E0" / "2627.csv"
+        cache.parent.mkdir()
+        cache.write_text(HEADER + "04/09/2026,Everton,Man United,0,0,3,1\n")
+        local = update.RAW_DIR / "current"
+        updated = local / "matches.parquet"
+        self.enterContext(patch.multiple(update, BUNDLED=seed, LOCAL=local, UPDATED=updated))
+        self.enterContext(patch.object(update, "download_current_season", return_value=0))
+        refit = self.enterContext(patch.object(update, "refit_submodels"))
+        with patch("sys.argv", ["update_data.py", "--full", "--skip-refit"]):
+            update.main()
+        refit.assert_not_called()
+        self.assertEqual(seed.read_bytes(), original)
+        current = pd.read_parquet(updated)
+        self.assertEqual(len(current), 4)
+        self.assertEqual(current.iloc[-1].y_ht_draw, 1)
+        with patch.object(update, "MEGA_PATH", updated), patch("sys.argv", ["update_data.py"]):
+            update.main()
+            update.main()
+        refit.assert_called_once()
+        self.assertEqual(len(pd.read_parquet(updated)), 4)
