@@ -65,3 +65,24 @@ class TargetTruthTests(unittest.TestCase):
         np.testing.assert_array_equal(first["y_ht_draw"], expected)
         np.testing.assert_array_equal(second["y_ht_draw"], expected)
         self.assertNotIn("y_ht_draw", self.complete)
+
+    def test_all_four_target_paths_agree(self):
+        expected = np.array([1, 0, 1, 0, 1, 0])
+        engineered = create_target(self.complete)
+        incremental = self.incremental(self.complete)
+        raw = self.raw(self.complete)
+        fitted = RefereeModel(min_matches=1).fit(self.complete)
+        values = [fitted.get_profile(name)["draw_rate"] for name in self.complete["Referee"]]
+        for name, actual in [("features", engineered["y_ht_draw"]),
+                             ("incremental", incremental["y_ht_draw"]),
+                             ("referee CSV", raw["y_ht_draw"]), ("referee fit", values)]:
+            with self.subTest(path=name):
+                np.testing.assert_array_equal(actual, expected)
+
+    def missing(self):
+        frame = self.complete.iloc[:3].copy()
+        frame["HTHG"] = [np.nan, 1, np.nan]
+        frame["HTAG"] = [0, np.nan, np.nan]
+        frame["FTHG"] = [2, 1, 3]
+        frame["FTAG"] = [2, 0, 3]
+        return frame
