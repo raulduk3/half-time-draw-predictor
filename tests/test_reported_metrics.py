@@ -16,3 +16,12 @@ class ReportedMetrics(unittest.TestCase):
             rotated = odds.rename(columns={col: "B365D", "B365D": col})
             components.append(steps.normalized_draw_prob(rotated))
         np.testing.assert_allclose(np.sum(components, axis=0), 1, atol=1e-14, rtol=0)
+
+    def test_reported_market_uses_normalized_full_time_odds(self):
+        odds = pd.DataFrame({"B365H": [2., 4.], "B365D": [4., 2.], "B365A": [4., 4.],
+                             "ht_draw_odds": [2., 4.]})
+        probabilities, valid, auc, brier = steps.market_scores(odds, np.array([0., 1.]))
+        np.testing.assert_array_equal(probabilities, [.25, .50])
+        self.assertTrue(valid.all())
+        self.assertEqual(auc, 1.)
+        self.assertEqual(brier, (.25**2 + .50**2) / 2)
