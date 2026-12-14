@@ -94,3 +94,10 @@ class TargetTruthTests(unittest.TestCase):
     def test_incomplete_half_time_scores_have_no_target(self):
         target = create_target(self.missing())["y_ht_draw"]
         self.assertTrue(target.isna().all(), f"Missing scores received labels {target.tolist()}")
+
+    # The same initial command failed here with labels [0.0, 0.0, 0.0].
+    # The feature failure above does not cover this separate CSV calculation.
+    @unittest.expectedFailure
+    def test_referee_csv_incomplete_scores_have_no_target(self):
+        target = self.raw(self.missing())["y_ht_draw"]
+        self.assertTrue(target.isna().all(), f"Missing scores received labels {target.tolist()}")
