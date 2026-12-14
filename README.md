@@ -1,171 +1,116 @@
-# Half-Time Draw Predictor
+# Half-time draw predictor
 
-Estimates the probability of a half-time draw in soccer. Uses a two-model architecture that separates market signal from team fundamentals and reports the difference between the two.
+Estimate the probability that a soccer match will be level at half-time. The predictor compares an estimate from full-time odds with an estimate from team statistics.
 
-> **Status:** No backtest in this repository supports a profit claim. An earlier backtest paid half-time results at full-time draw odds, so its returns were not valid. Those results are removed.
+The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
 
-## Quick Start
+## Run the predictor
+
+Use Python 3.12. Run all commands from the project root. The repository includes the V4 models and historical results.
 
 ```bash
-# Setup
-git clone git@github.com:raulduk3/half-time.git && cd half-time
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-# Today's picks (with context)
-python src/picks.py
-
-# Top 5 value picks only
-python src/picks.py --min-edge 0.03 --top 5
-
-# Scan all upcoming fixtures
-python src/scan_v4.py
-
-# Single match prediction
-python src/predict_v4.py 'Everton' 'Man United' --odds 3.70/3.75/1.91
-
-# Track a bet
-python src/tracker.py add --home "Everton" --away "Man United" --league E0 --odds 3.75 --stake 5
-
-# Check results
-python src/tracker.py stats
+git clone https://github.com/raulduk3/half-time-draw-predictor.git
+cd half-time-draw-predictor
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-## How It Works
+In a new terminal, run `source .venv/bin/activate` again.
 
-**Two models, one signal:**
-
-- **Model A (Market)** — LogisticRegression on B365 log-odds. Mirrors what bookmakers think P(HT draw) is. AUC: 0.557.
-- **Model B (Fundamentals)** — XGBoost on 42 non-odds features: rolling team stats (shots, corners, fouls, cards), Dixon-Coles Poisson ratings, Elo strength, referee draw tendencies. AUC: 0.535.
-
-**The Inverted Edge** = Model A − Model B. It is positive when the market prices a half-time draw higher than the fundamentals do.
-
-## Daily Workflow
+Run the offline demo first. It shows five example matches. The examples use the installed models and do not constitute a historical backtest.
 
 ```bash
-# 1. Update data (downloads new results, refits team models)
+python src/scan_v4.py --demo --show-pass
+```
+
+For one match, supply decimal full-time odds in home, draw, away order. Each value must exceed 1.
+
+```bash
+python src/predict_v4.py 'Everton' 'Man United' --league E0 --odds 3.70/3.75/1.91
+```
+
+## Update results and scan upcoming matches
+
+The updater retrieves results from [football-data.co.uk](https://www.football-data.co.uk/). It checks each European league from its last recorded season. It fits the team and referee models again when new results arrive.
+
+```bash
 python src/update_data.py
-
-# 2. Check picks with context
-python src/picks.py --min-edge 0.03
-
-# 3. Place bets on DraftKings/FanDuel for picks you like
-
-# 4. Track what you bet
-python src/tracker.py add --home "Getafe" --away "Sevilla" --league SP1 \
-    --odds 2.40 --stake 5 --model-a 0.503 --model-b 0.422 --edge 0.0811 \
-    --rating "STRONG VALUE"
-
-# 5. Record results after the first half
-python src/tracker.py result --id 1 --outcome win
-
-# 6. Check performance
-python src/tracker.py stats
-```
-
-## Real HT Draw Odds (optional)
-
-The model uses FT draw odds as a proxy by default. For actual half-time draw lines from DraftKings, FanDuel, Betfair, etc:
-
-```bash
-# Get a free API key (500 requests/month) at https://the-odds-api.com
-export ODDS_API_KEY=your_key_here
-
-# Scanner automatically enriches with real HT odds
-python src/scan_v4.py
-
-# Or fetch HT odds directly
-python src/odds_api.py all
-python src/odds_api.py odds soccer_epl
-```
-
-## Data Pipeline
-
-```bash
-# Check data freshness
 python src/update_data.py --dry-run
-
-# Incremental update (fast, seconds)
-python src/update_data.py
-
-# Force re-download all leagues
-python src/update_data.py --force-download
-
-# Full rebuild from scratch (~10 min)
-python src/update_data.py --full
+python src/scan_v4.py --show-pass
+python src/picks.py --min-edge 0.03 --top 5
 ```
 
-Data source: [football-data.co.uk](https://www.football-data.co.uk/). 203k+ matches across 22 European leagues + MLS, from 1995–2026.
+The scanner excludes past dates. For matches today, it checks the kickoff against UK time when the feed supplies a time. It requires a complete set of odds from one bookmaker. The scanner returns an empty list in JSON mode if no fixtures qualify. Check stderr for download errors.
 
-## JSON Output (for automation)
+By default, the scanner shows differences of zero or more. Use `--show-pass` to include negative differences. The picks report adds recent results, league statistics and previous meetings. Its default minimum difference is 0.01.
 
-All tools support `--json` for clean machine-readable output:
+To scan your own fixtures offline, save a CSV file as `fixtures.csv`. An optional `date` column accepts `YYYY-MM-DD` or `DD/MM/YYYY`. Without a date, the scanner uses today.
+
+```csv
+home,away,b365h,b365d,b365a,league
+Everton,Man United,3.70,3.75,1.91,E0
+```
+
+```bash
+python src/scan_v4.py --no-fetch --fixtures fixtures.csv --show-pass
+```
+
+## Read the output
+
+- Model A uses logistic regression on market data. The three input odds describe the full-time result. The model estimates the probability of a half-time draw.
+- Model B uses team form from the five preceding matches, league statistics, Dixon-Coles estimates, Elo ratings and referee data. The supplied model uses XGBoost.
+- `inverted_edge` equals Model A minus Model B. A value of 0.03 means that the Model A estimate exceeds the Model B estimate by three percentage points.
+- `market_implied` is the normalized full-time draw probability. The `b365d` field contains full-time draw odds.
+
+The predictor uses training medians for unavailable features, such as expected goals in the bundled dataset. It excludes the fixture date from team form. The models omit injuries and lineup changes. The daily update covers 22 European leagues. The MLS and Liga MX records use full-time scores as a proxy in the team models.
+
+The following commands write JSON to stdout and diagnostics to stderr.
 
 ```bash
 python src/picks.py --json --top 3
-python src/scan_v4.py --json
+python src/scan_v4.py --demo --show-pass --json
 python src/predict_v4.py 'Everton' 'Man United' --odds 3.70/3.75/1.91 --json
 ```
 
-Diagnostics route to stderr, so JSON pipes cleanly.
+## Get optional half-time odds
 
-## Architecture
+Set `ODDS_API_KEY` in your environment to use [The Odds API](https://the-odds-api.com/). Requests can consume API quota. For matched fixtures, the scanner adds half-time odds to the output. The model inputs stay the same.
 
-```
-MODEL A (Market)       — LR on 3 B365 log-odds
-MODEL B (Fundamentals) — XGBoost on 42 features:
-                         39 rolling stats (5-match window)
-                         + Dixon-Coles Poisson draw prob
-                         + Elo rating draw prob  
-                         + Referee draw-rate adjustment
-
-INVERTED EDGE = A − B
-  Positive → market prices draw higher than fundamentals
+```bash
+python src/odds_api.py odds soccer_epl
+python src/scan_v4.py --json
 ```
 
-### Sub-models
+## Record results
 
-- **Dixon-Coles**: Per-league bivariate Poisson on HT scores. Time-decay weighted.
-- **Elo**: Rolling team strength with K=16, home advantage=50. P(draw) via logistic regression on Elo differential.
-- **Referee Model**: Bayesian per-referee draw-rate adjustment (chi-squared significance test, p < 0.10).
+The tracker stores records in `data/bets.json`. Use actual half-time draw odds for these records. Use the ID that the add command returns in place of `ID`.
 
-## Project Structure
-
-```
-half-time/
-├── src/
-│   ├── picks.py             ← Daily picks with context (start here)
-│   ├── scan_v4.py           ← Fixture scanner ranked by edge
-│   ├── predict_v4.py        ← Single match prediction
-│   ├── tracker.py           ← Bet tracking + performance
-│   ├── update_data.py       ← Data refresh pipeline
-│   ├── odds_api.py          ← Real HT odds from The Odds API
-│   ├── train_v4.py          ← Training pipeline (rebuild models)
-│   ├── dixon_coles.py       ← Dixon-Coles Poisson model
-│   ├── elo.py               ← Elo rating system
-│   ├── referee_model.py     ← Referee draw-rate profiles
-│   ├── features.py          ← Rolling feature engineering
-│   ├── build_mega_dataset.py ← Dataset builder
-│   ├── utils.py             ← Team name matching
-│   └── archive/             ← Old V1/V2/V3 scripts
-├── models/v4/               ← Trained models
-├── data/
-│   ├── processed/           ← Mega dataset (203k matches)
-│   └── bets.json            ← Bet tracker
-└── README.md
+```bash
+python src/tracker.py add --home "Everton" --away "Man United" --league E0 --odds 2.40 --stake 5
+python src/tracker.py result --id ID --outcome win
+python src/tracker.py stats
 ```
 
-## Limitations
+## Maintain the local data
 
-1. **FT odds input**: Model A reads full-time draw odds by default. Set `ODDS_API_KEY` for real HT lines.
-2. **Data lag**: Football-data.co.uk updates 1–2 days after matches. Form data may be stale by matchday.
-3. **No tactical info**: Injuries, suspensions, rotation not modeled.
-4. **MLS approximated**: No historical MLS HT scores. Dixon-Coles uses FT×0.45 proxy.
-5. **European focus**: Best signal in leagues with deep historical data (EPL, La Liga, Serie A, Bundesliga).
+The updater stores season files in `data/raw_all/`. It writes the updated dataset and the fitted submodels to `data/processed/current/`. The supplied files stay intact.
 
-## Training
+- `python src/update_data.py --force-download` requests fresh copies of the season files.
+- `python src/update_data.py --full` rebuilds local data from the bundled V2 history and the season files.
+- `python src/update_data.py --skip-refit` updates the data and defers the model fits until the next normal update.
 
-Rebuild all models from scratch (~15–30 min with Optuna tuning):
+The predictor first checks for the local update. If none exists, it uses the optional V3 dataset with expected goals or the supplied V2 history.
+
+## Test and train
+
+Run the offline regression tests with the supplied models.
+
+```bash
+python -m unittest discover -s tests
+```
+
+Keep a copy of your models before you train. The training command replaces the files in `models/v4/`. Daily updates do not require this command.
 
 ```bash
 python src/train_v4.py
