@@ -75,3 +75,26 @@ class RawMatchTruthTests(unittest.TestCase):
         self.assertEqual(stats["loaded_files"], 1)
         self.assertEqual(stats["skipped_files"], 1)
         self.assertEqual(stats["total_matches"], 3)
+
+    def test_incremental_rows_match_builder_rows(self):
+        built, _, _ = self.build(self.matches)
+        existing = built.iloc[:1].copy()
+        existing["ft_only"] = False
+        seed = self.root / "history.parquet"
+        existing.to_parquet(seed, index=False)
+        # One known row, two new rows, one duplicate, one incomplete result.
+        feed = pd.concat([self.matches, self.matches.iloc[[1]], self.matches.iloc[[2]]]).copy()
+        feed.iloc[-1, feed.columns.get_loc("HTAG")] = np.nan
+        payload = feed.to_csv(index=False).encode()
+        parsed = update._read_results(payload)
+        self.assertEqual(len(parsed), 4)
+        cache = self.raw / "2324.csv"
+        cache.write_bytes(payload)
+        with patch.object(update, "_season_files", return_value=[("E0", "2324", cache)]):
+            updated = update.incremental_update(seed)
+        self.assertEqual(len(updated), 3)
+        self.assertFalse(updated.duplicated(update.MATCH_KEY).any())
+        fields = [*update.MATCH_KEY, "HTHG", "HTAG", "FTHG", "FTAG", "y_ht_draw",
+                  "B365H", "B365D", "B365A", "PSH", "PSD", "PSA",
+                  "log_home_win_odds", "log_draw_odds", "log_away_win_odds"]
+        pd.testing.assert_frame_equal(updated[fields], built[fields], check_dtype=False)
