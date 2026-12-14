@@ -114,3 +114,21 @@ class TargetTruthTests(unittest.TestCase):
         self.assertEqual(fitted.global_stats_["n_matches"], 6)
         self.assertEqual(fitted.global_draw_rate_, 0.5)
         self.assertTrue(all(profile["n_matches"] == 1 for profile in fitted.profiles_.values()))
+
+    def test_supervised_rows_exclude_full_time_proxies(self):
+        from src.v4_steps import clean_training_rows
+
+        frame = create_target(self.complete)
+        frame["ft_only"] = False
+        proxies = frame.iloc[[0, 1, 2, 3]].copy()
+        proxies["league"] = ["USA_MLS", "MEX_LigaMX"] * 2
+        proxies[["HTHG", "HTAG"]] = np.nan
+        proxies["ft_only"] = [True, "True", 1, "1"]
+        proxies["y_ht_draw"] = [1, 0, 1, 0]
+        combined = pd.concat([frame, proxies], ignore_index=True)
+        selected = clean_training_rows(combined, pd.Timestamp("2024-02-01"))
+        self.assertEqual(len(selected), 6)
+        self.assertEqual(selected["league"].tolist(), ["E0"] * 6)
+        # All retained positions, across 70/15/15 partitions, have actual HT scores.
+        for part in (selected.iloc[:4], selected.iloc[4:5], selected.iloc[5:]):
+            self.assertTrue(part[["HTHG", "HTAG"]].notna().all().all())
