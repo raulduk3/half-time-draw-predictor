@@ -169,3 +169,63 @@ class TargetTruthTests(unittest.TestCase):
             self.assertEqual(len(fitted.history_[home]), 2)
             self.assertEqual(len(fitted.history_[away]), 2)
         pd.testing.assert_frame_equal(frame, original)
+
+    def test_dixon_coles_proxy_scope_and_scale(self):
+        # Six matches per league: four actual HT results and two FT proxies.
+        parts = []
+        for league in ("E0", "USA_MLS", "MEX_LigaMX"):
+            part = self.complete.copy()
+            part["league"] = league
+            part["HomeTeam"] = league + " " + part["HomeTeam"]
+            part["AwayTeam"] = league + " " + part["AwayTeam"]
+            part.loc[4:, ["HTHG", "HTAG"]] = np.nan
+            part["ft_only"] = [False] * 4 + [True] * 2
+            parts.append(part)
+        frame = pd.concat(parts, ignore_index=True)
+        original = frame.copy(deep=True)
+        captured = []
+        from src import dixon_coles as dc_module
+        real_minimize = dc_module.minimize
+
+        def record_minimize(fun, x0, *args, **kwargs):
+            # Observe the exact scores sent to the actual numerical fit.
+            captured.append(tuple(value.copy() for value in kwargs["args"][:2]))
+            return real_minimize(fun, x0, *args, **kwargs)
+
+        with patch.object(dc_module, "minimize", side_effect=record_minimize):
+            fitted = DixonColesEnsemble().fit(frame, min_matches=4, ft_only_leagues=["USA_MLS", "MEX_LigaMX"])
+        self.assertEqual(set(fitted.league_models_), {"E0", "USA_MLS", "MEX_LigaMX"})
+        self.assertEqual(len(captured), 3)
+        for (league, model), (home_scores, away_scores) in zip(fitted.league_models_.items(), captured):
+            expected_home, expected_away = [0, 1, 2, 0], [0, 0, 2, 1]
+            if league != "E0":
+                expected_home += [3, 2]
+                expected_away += [4, 2]
+            np.testing.assert_array_equal(home_scores, expected_home)
+            np.testing.assert_array_equal(away_scores, expected_away)
+            self.assertEqual(model.ht_scale_, 1.0 if league == "E0" else 0.45)
+            self.assertEqual(model.league_, league)
+            self.assertEqual(model.train_draw_rate_, 0.5)
+            # Check the scale in the actual draw forecast, including the two
+            # Dixon-Coles corrections. The calculation uses no prediction helper.
+            home, away = model.teams_[:2]
+            attack, defense, advantage, rho = model._decode(model.params_)
+            hi, ai = model.team_idx_[home], model.team_idx_[away]
+            scale = 1.0 if league == "E0" else 0.45
+            lam = math.exp(attack[hi] + defense[ai] + advantage) * scale
+            mu = math.exp(attack[ai] + defense[hi]) * scale
+            expected_probability = 0.0
+            for goals in range(model.max_goals + 1):
+                correction = 1.0
+                if goals == 0:
+                    correction = 1.0 - lam * mu * rho
+                elif goals == 1:
+                    correction = 1.0 - rho
+                expected_probability += correction * math.exp(-lam - mu) * (lam * mu) ** goals / math.factorial(goals) ** 2
+            self.assertAlmostEqual(model.predict_draw_proba(home, away), min(0.99, max(0.01, expected_probability)))
+        self.assertEqual(fitted.global_draw_rate_, 0.5)
+        pd.testing.assert_frame_equal(frame, original)
+
+
+if __name__ == "__main__":
+    unittest.main()
