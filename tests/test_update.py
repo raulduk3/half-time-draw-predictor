@@ -24,14 +24,15 @@ class UpdateTests(unittest.TestCase):
         self.today = self.enterContext(patch.object(update, "date", create=True))
         self.today.today.return_value = date(2026, 12, 14)
         pd.DataFrame({
-            "league": ["E0", "E1"],
-            "Date": pd.to_datetime(["2026-02-23", "2026-08-31"]),
-            "HomeTeam": ["Everton", "Leeds"],
-            "AwayTeam": ["Man United", "Burnley"],
+            "league": ["E0", "E1", "E0"],
+            "Date": pd.to_datetime(["2026-02-23", "2026-08-31", "2026-02-21"]),
+            "HomeTeam": ["Everton", "Leeds", "MÃ¼nster"],
+            "AwayTeam": ["Man United", "Burnley", "Watford"],
         }).to_parquet(update.MEGA_PATH)
 
     def test_delayed_results_and_season_rollover(self):
         previous = HEADER + (
+            "21/02/2026,Münster,Watford,0,0,1,1\n"
             "23/02/2026,Everton,Man United,1,1,1,2\n"
             "23/02/2026,Café,Arsenal,0,0,1,1\n"
             "23/02/2026,Café,Arsenal,0,0,1,1\n"

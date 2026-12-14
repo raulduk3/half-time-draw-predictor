@@ -26,6 +26,7 @@ import sys
 import time
 import pickle
 import urllib.request
+from datetime import date
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -68,7 +69,7 @@ LEAGUES = {
     "EC":  ("england", "EC"),
 }
 
-CURRENT_SEASON = "2526"
+MATCH_KEY = ["league", "Date", "HomeTeam", "AwayTeam"]
 
 # Stats used for rolling features (must match build_mega_dataset.py)
 STAT_COLS = ["HS", "AS", "HST", "AST", "HC", "AC", "HF", "AF", "HY", "AY", "HR", "AR"]
@@ -76,17 +77,56 @@ STAT_COLS = ["HS", "AS", "HST", "AST", "HC", "AC", "HF", "AF", "HY", "AY", "HR",
 
 # ── Download ──────────────────────────────────────────────────────────────────
 
+def _season_start(day: date) -> int:
+    return day.year if day.month >= 7 else day.year - 1
+
+
+def _season_files():
+    today = date.today()
+    current = _season_start(today)
+    latest = {}
+    if MEGA_PATH.exists():
+        history = pd.read_parquet(MEGA_PATH, columns=["league", "Date"])
+        history["Date"] = pd.to_datetime(history["Date"])
+        latest = history.dropna().groupby("league")["Date"].max().to_dict()
+    for league in LEAGUES:
+        first = _season_start(latest.get(league, today))
+        for year in range(min(first, current), current + 1):
+            season = f"{year % 100:02d}{(year + 1) % 100:02d}"
+            yield league, season, RAW_DIR / league / f"{season}.csv"
+
+
+def _read_results(data: bytes) -> pd.DataFrame:
+    try:
+        df = pd.read_csv(io.BytesIO(data), encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        df = pd.read_csv(io.BytesIO(data), encoding="latin1")
+    df.columns = df.columns.str.strip()
+    scores = ["HTHG", "HTAG", "FTHG", "FTAG"]
+    required = ["Date", "HomeTeam", "AwayTeam", *scores]
+    if not set(required).issubset(df.columns):
+        raise ValueError("Missing match columns")
+    dates = df["Date"]
+    df["Date"] = pd.to_datetime(dates, format="%d/%m/%Y", errors="coerce")
+    for fmt in ("%d/%m/%y", "%Y-%m-%d"):
+        if df["Date"].isna().any():
+            df["Date"] = df["Date"].fillna(pd.to_datetime(dates, format=fmt, errors="coerce"))
+    for col in scores:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.dropna(subset=required)
+    df = df[df["Date"] <= pd.Timestamp(date.today())]
+    if df.empty:
+        raise ValueError("No completed matches")
+    return df
+
+
 def download_current_season(force: bool = False) -> int:
-    """Download current season CSVs. Returns number of files updated."""
-    updated = 0
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-
-    for league_code, (country, div) in LEAGUES.items():
-        league_dir = RAW_DIR / league_code
-        league_dir.mkdir(parents=True, exist_ok=True)
-        out_file = league_dir / f"{CURRENT_SEASON}.csv"
-
-        url = f"{BASE_URL}/mmz4281/{CURRENT_SEASON}/{div}.csv"
+    """Refresh each league from its last recorded season through the current season."""
+    updated = unchanged = 0
+    for league_code, season, out_file in _season_files():
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        div = LEAGUES[league_code][1]
+        url = f"{BASE_URL}/mmz4281/{season}/{div}.csv"
 
         try:
             req = urllib.request.Request(url)
@@ -97,19 +137,22 @@ def download_current_season(force: bool = False) -> int:
 
             with urllib.request.urlopen(req, timeout=15) as resp:
                 data = resp.read()
-                out_file.write_bytes(data)
-                updated += 1
-                df = pd.read_csv(io.BytesIO(data), encoding="latin1")
-                print(f"  ✅ {league_code}: {len(df)} matches", file=sys.stderr)
+            df = _read_results(data)
+            out_file.write_bytes(data)
+            updated += 1
+            print(f"  ✅ {league_code}/{season}: {len(df)} matches", file=sys.stderr)
 
         except urllib.error.HTTPError as e:
-            if e.code == 304:
-                print(f"  — {league_code}: up to date", file=sys.stderr)
+            if e.code == 304 and out_file.exists():
+                unchanged += 1
+                print(f"  — {league_code}/{season}: up to date", file=sys.stderr)
             else:
-                print(f"  ❌ {league_code}: HTTP {e.code}", file=sys.stderr)
-        except Exception as e:
-            print(f"  ❌ {league_code}: {e}", file=sys.stderr)
+                print(f"  ❌ {league_code}/{season}: HTTP {e.code}", file=sys.stderr)
+        except (OSError, ValueError) as e:
+            print(f"  ❌ {league_code}/{season}: {e}", file=sys.stderr)
 
+    if not updated and not unchanged:
+        raise RuntimeError("All league downloads failed. Check the connection and data source.")
     return updated
 
 
@@ -226,63 +269,40 @@ def compute_features_for_new_rows(existing_df: pd.DataFrame,
 # ── Incremental Update ───────────────────────────────────────────────────────
 
 def find_new_matches() -> pd.DataFrame:
-    """
-    Compare current season CSVs against mega dataset to find new matches.
-    Returns DataFrame of matches not yet in the dataset.
-    """
+    """Select completed fixtures, even if another league has more recent results."""
     if not MEGA_PATH.exists():
         print("  No existing dataset found. Run with --full first.", file=sys.stderr)
         return pd.DataFrame()
 
-    existing = pd.read_parquet(MEGA_PATH)
+    existing = pd.read_parquet(MEGA_PATH, columns=MATCH_KEY)
     existing["Date"] = pd.to_datetime(existing["Date"])
-    latest_date = existing["Date"].max()
+    latest = existing["Date"].max()
+    print(f"  Existing dataset: {len(existing)} matches through {latest.date()}", file=sys.stderr)
 
-    print(f"  Existing dataset: {len(existing)} matches through {latest_date.date()}", file=sys.stderr)
-
-    new_rows = []
-    for league_code in LEAGUES:
-        league_dir = RAW_DIR / league_code
-        csv_file = league_dir / f"{CURRENT_SEASON}.csv"
+    results = []
+    for league, season, csv_file in _season_files():
         if not csv_file.exists():
             continue
-
         try:
-            df = pd.read_csv(csv_file, encoding="latin1")
-            df.columns = [c.strip() for c in df.columns]
+            df = _read_results(csv_file.read_bytes())
+        except (OSError, ValueError) as e:
+            print(f"  ❌ {league}/{season}: {e}", file=sys.stderr)
+            continue
+        results.append(df.copy().assign(league=league, season=season))
 
-            if "HomeTeam" not in df.columns:
-                continue
-
-            # Parse dates
-            for fmt in ["%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"]:
-                try:
-                    df["Date"] = pd.to_datetime(df["Date"], format=fmt, errors="raise")
-                    break
-                except Exception:
-                    continue
-            else:
-                df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-
-            df = df[df["Date"].notna()].copy()
-
-            # Filter to matches after our latest date
-            new = df[df["Date"] > latest_date].copy()
-            if len(new) > 0:
-                new["league"] = league_code
-                new_rows.append(new)
-                print(f"  📊 {league_code}: {len(new)} new matches", file=sys.stderr)
-
-        except Exception as e:
-            print(f"  ❌ {league_code}: {e}", file=sys.stderr)
-
-    if not new_rows:
-        print("  No new matches found.", file=sys.stderr)
+    if not results:
         return pd.DataFrame()
 
-    combined = pd.concat(new_rows, ignore_index=True)
-    print(f"  Found {len(combined)} new matches total", file=sys.stderr)
-    return combined
+    combined = pd.concat(results, ignore_index=True).drop_duplicates(MATCH_KEY)
+    # Earlier updates decoded UTF-8 team names as Latin-1 in the stored fixture keys.
+    for col in ("HomeTeam", "AwayTeam"):
+        aliases = {name.encode("utf-8").decode("latin1"): name
+                   for name in combined[col].unique() if not name.isascii()}
+        existing[col] = existing[col].replace(aliases)
+    known = pd.MultiIndex.from_frame(existing)
+    new = combined[~pd.MultiIndex.from_frame(combined[MATCH_KEY]).isin(known)]
+    print(f"  Found {len(new)} new matches total", file=sys.stderr)
+    return new.reset_index(drop=True)
 
 
 def incremental_update() -> Optional[pd.DataFrame]:
