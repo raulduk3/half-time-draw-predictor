@@ -52,3 +52,26 @@ class ReportedMetrics(unittest.TestCase):
         _, calibrated = steps.calibrate([.1, .2, .3, .4], [0, 1, 0, 1], [.1, .2, .4])
         np.testing.assert_allclose(calibrated, [.01, .5, .99])
         self.assertAlmostEqual(steps.scores(y, calibrated)[1], (.0001 + .25 + .0001) / 3)
+
+    def test_inverted_edge_uses_unrounded_calibrated_probabilities(self):
+        predictor = V4Predictor()
+        predictor.history = Mock(teams={}, league_features=Mock(return_value={}))
+        predictor.feat_a = ["log_draw_odds"]
+        predictor.feat_b = ["dc_draw_prob"]
+        predictor.scaler_a = Mock(transform=lambda values: values)
+        predictor.lr_a = Mock()
+        predictor.lr_a.predict_proba.return_value = np.array([[.9, .1]])
+        predictor.best_b = "LightGBM"
+        predictor.lgb_b = Mock()
+        predictor.lgb_b.predict.return_value = [.8]
+        predictor.iso_a, predictor.iso_b = Mock(), Mock()
+        predictor.iso_a.predict.return_value = [.53456]
+        predictor.iso_b.predict.return_value = [.42124]
+        result = predictor.predict("Home", "Away", 2., 3., 4., match_date="2020-01-02")
+        predictor.iso_a.predict.assert_called_once_with([.1])
+        predictor.iso_b.predict.assert_called_once_with([.8])
+        self.assertEqual(result["model_a_prob"], .5346)
+        self.assertEqual(result["model_b_prob"], .4212)
+        self.assertAlmostEqual(steps.edge(.53456, .42124), .11332)
+        self.assertEqual(result["inverted_edge"], .1133)
+        self.assertEqual(result["edge_pct"], 11.33)
