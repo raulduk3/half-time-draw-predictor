@@ -12,7 +12,7 @@ Sources (in priority order):
   3. --demo mode (hardcoded example fixtures)
 
 Filters:
-  - Future matches only (date > today)
+  - Upcoming matches only (UK time when the feed includes kickoff times)
   - Matches with odds available
   - Only shows positive-edge matches (default min_edge=0.0)
 
@@ -28,19 +28,22 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import sys
-from datetime import datetime, timedelta
+import urllib.request
+from datetime import date, datetime
+from math import isfinite
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
+from zoneinfo import ZoneInfo
 
 import numpy as np
-import pandas as pd
 
 sys.path.insert(0, ".")
 
-TODAY       = pd.Timestamp.today().normalize()
-TOMORROW    = TODAY + pd.Timedelta(days=1)
+UK = ZoneInfo("Europe/London")
 
 FDCO_URL    = "https://www.football-data.co.uk/fixtures.csv"
 
@@ -48,133 +51,93 @@ STRONG_EDGE  = 0.05
 VALUE_EDGE   = 0.03
 MARGINAL_EDGE = 0.01
 
-# ── League code mapping (football-data.co.uk → our internal codes) ─────────
-FDCO_LEAGUE_MAP = {
-    "E0":  "E0",    # Premier League
-    "E1":  "E1",    # Championship
-    "E2":  "E2",    # League One
-    "E3":  "E3",    # League Two
-    "SP1": "SP1",   # La Liga
-    "SP2": "SP2",
-    "D1":  "D1",    # Bundesliga
-    "D2":  "D2",
-    "I1":  "I1",    # Serie A
-    "I2":  "I2",
-    "F1":  "F1",    # Ligue 1
-    "F2":  "F2",
-    "N1":  "N1",    # Eredivisie
-    "B1":  "B1",    # Belgian Pro League
-    "P1":  "P1",    # Primeira Liga
-    "G1":  "G1",    # Super League Greece
-    "T1":  "T1",    # Süper Lig
-    "SC0": "SC0",   # SPL
-    "SC1": "SC1",
-}
+
+def _parse_date(value: str) -> Optional[date]:
+    for fmt in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _odds(values: Iterable[Optional[str]]) -> Optional[tuple[float, ...]]:
+    try:
+        odds = tuple(float(value) for value in values)
+    except (ValueError, TypeError):
+        return None
+    return odds if len(odds) == 3 and all(isfinite(v) and v > 1 for v in odds) else None
+
+
+def _read_fixtures(raw: bytes, *, require_date: bool) -> List[Dict]:
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin1")
+    rows = csv.DictReader(io.StringIO(text))
+    aliases = {"hometeam": "home", "awayteam": "away", "div": "league"}
+    columns = [name.strip().lower() for name in rows.fieldnames or []]
+    rows.fieldnames = [aliases.get(name, name) for name in columns]
+    required = {"home", "away"}
+    if require_date:
+        required.add("date")
+    missing = required.difference(rows.fieldnames)
+    if missing:
+        raise ValueError(f"CSV missing required columns: {sorted(missing)}")
+    books = [("b365h", "b365d", "b365a"), ("psh", "psd", "psa")]
+    if not any(set(book).issubset(columns) for book in books):
+        raise ValueError("CSV needs B365H/D/A or PSH/D/A odds")
+
+    now = datetime.now(UK)
+    fixtures = []
+    for row in rows:
+        home = (row["home"] or "").strip()
+        away = (row["away"] or "").strip()
+        if not home or not away:
+            continue
+        day = _parse_date((row["date"] or "").strip()) if "date" in row else now.date()
+        if day is None or day < now.date():
+            continue
+        kickoff = (row.get("time") or "").strip()
+        if kickoff and day == now.date():
+            try:
+                if datetime.strptime(kickoff, "%H:%M").time() <= now.time():
+                    continue
+            except ValueError:
+                continue
+
+        for book in books:
+            odds = _odds(row.get(name) for name in book)
+            if odds:
+                break
+        else:
+            continue
+        fixtures.append({
+            "home": home, "away": away,
+            "b365h": odds[0], "b365d": odds[1], "b365a": odds[2],
+            "league": (row.get("league") or "").strip(),
+            "referee": (row.get("referee") or "").strip() or None,
+            "date": day.isoformat(),
+        })
+    return fixtures
 
 
 def fetch_fdco_fixtures(url: str = FDCO_URL) -> List[Dict]:
-    """
-    Fetch upcoming fixtures from football-data.co.uk.
-    Returns list of fixture dicts with home/away/odds/league/date.
-    Filters to future matches only.
-    """
+    """Fetch upcoming matches with complete odds from football-data.co.uk."""
     try:
-        import urllib.request
-        import io
         with urllib.request.urlopen(url, timeout=10) as resp:
-            raw = resp.read().decode("latin1")
-        df = pd.read_csv(io.StringIO(raw), on_bad_lines="skip")
-    except Exception as e:
-        print(f"  Warning: could not fetch fixtures from football-data.co.uk: {e}")
+            fixtures = _read_fixtures(resp.read(), require_date=True)
+    except (OSError, ValueError, csv.Error) as e:
+        print(f"  Warning: could not fetch fixtures from football-data.co.uk: {e}", file=sys.stderr)
         return []
-
-    # Normalise column names
-    df.columns = [c.strip() for c in df.columns]
-
-    # Parse date — football-data.co.uk uses dd/mm/yyyy
-    if "Date" not in df.columns:
-        print("  Warning: no Date column in fixtures CSV")
-        return []
-
-    date_parsed = False
-    for fmt in ["%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"]:
-        try:
-            df["Date"] = pd.to_datetime(df["Date"], format=fmt, errors="raise")
-            date_parsed = True
-            break
-        except Exception:
-            continue
-    if not date_parsed:
-        df["Date"] = pd.to_datetime(df["Date"], infer_datetime_format=True, errors="coerce")
-
-    # Filter to future matches
-    df = df[df["Date"].notna()].copy()
-    df = df[df["Date"] >= TODAY].copy()
-
-    if len(df) == 0:
-        print("  No upcoming fixtures found after date filtering.")
-        return []
-
-    # Detect odds columns (B365H/D/A or PSH/D/A)
-    fixtures = []
-    for _, row in df.iterrows():
-        # Try B365 first, fall back to PS (Pinnacle)
-        b365h = _safe_float(row.get("B365H") or row.get("PSH"))
-        b365d = _safe_float(row.get("B365D") or row.get("PSD"))
-        b365a = _safe_float(row.get("B365A") or row.get("PSA"))
-
-        if not (b365h and b365d and b365a and b365h > 1.0):
-            continue
-
-        league = str(row.get("Div", "")).strip()
-        league = FDCO_LEAGUE_MAP.get(league, league)
-
-        fixtures.append({
-            "home":   str(row.get("HomeTeam", row.get("Home", ""))).strip(),
-            "away":   str(row.get("AwayTeam", row.get("Away", ""))).strip(),
-            "b365h":  b365h,
-            "b365d":  b365d,
-            "b365a":  b365a,
-            "league": league,
-            "date":   str(row["Date"].date()),
-        })
 
     print(f"  Fetched {len(fixtures)} upcoming fixtures with odds from football-data.co.uk", file=sys.stderr)
     return fixtures
 
 
-def _safe_float(val) -> Optional[float]:
-    try:
-        v = float(val)
-        return v if v > 1.0 else None
-    except (TypeError, ValueError):
-        return None
-
-
 def load_fixtures_from_csv(csv_path: str) -> List[Dict]:
-    """Load fixtures from a local CSV file."""
-    df = pd.read_csv(csv_path)
-    df.columns = [c.strip().lower() for c in df.columns]
-    required = {"home", "away", "b365h", "b365d", "b365a"}
-    missing  = required - set(df.columns)
-    if missing:
-        raise ValueError(f"CSV missing required columns: {missing}")
-
-    if "date" in df.columns:
-        for fmt in ["%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"]:
-            try:
-                df["date"] = pd.to_datetime(df["date"], format=fmt, errors="raise")
-                break
-            except Exception:
-                continue
-        else:
-            df["date"] = pd.to_datetime(df["date"], errors="coerce")
-        df = df[df["date"].notna() & (df["date"] >= TODAY)].copy()
-        if len(df) == 0:
-            print("  No upcoming fixtures found (all dates in the past or unparseable).")
-            return []
-
-    return df.to_dict(orient="records")
+    """Load a local CSV. A file without a date column defaults to today."""
+    return _read_fixtures(Path(csv_path).read_bytes(), require_date=False)
 
 
 def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
@@ -192,12 +155,16 @@ def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
         return results
 
     print("  Fetching real HT draw odds...", file=sys.stderr)
-    ht_odds = fetch_all_soccer_ht_odds()
+    try:
+        leagues = sorted({r["league"] for r in results if r["league"]})
+        ht_odds = fetch_all_soccer_ht_odds(leagues=leagues or None)
+    except (OSError, ValueError) as error:
+        print(f"  Warning: optional half-time odds unavailable: {error}", file=sys.stderr)
+        return results
     if not ht_odds:
         return results
 
     # Build lookup: normalize team names for matching
-    from src.utils import resolve_team_name
     ht_lookup = {}
     for o in ht_odds:
         key = (o["home"].lower(), o["away"].lower())
@@ -239,7 +206,8 @@ def _enrich_with_ht_odds(results: List[Dict]) -> List[Dict]:
 def run_scan(
     fixtures:   List[Dict],
     paths_file: str   = "models/v4/v4_paths.json",
-    min_edge:   float = 0.0,
+    *,
+    enrich: bool = True,
 ) -> List[Dict]:
     """Run V4 predictor on all fixtures, return sorted results."""
     from src.predict_v4 import V4Predictor
@@ -258,44 +226,38 @@ def run_scan(
                 b365a     = float(fix["b365a"]),
                 league    = str(fix.get("league", "")),
                 referee   = fix.get("referee"),
+                match_date = fix.get("date"),
             )
-            r["date"] = fix.get("date", str(TODAY.date()))
+            r["date"] = fix.get("date", datetime.now(UK).date().isoformat())
             results.append(r)
         except Exception as e:
-            print(f"  Warning: failed to predict {fix.get('home')} vs {fix.get('away')}: {e}")
+            print(f"  Warning: failed to predict {fix.get('home')} vs {fix.get('away')}: {e}", file=sys.stderr)
 
     # Sort by inverted edge descending
     results.sort(key=lambda x: x["inverted_edge"], reverse=True)
 
-    # Enrich with real HT draw odds if API key available
-    results = _enrich_with_ht_odds(results)
-
-    return results
+    return _enrich_with_ht_odds(results) if enrich and results else results
 
 
-def print_scan_results(results: List[Dict], min_edge: float = 0.0) -> None:
+def print_scan_results(visible: List[Dict], total: int, min_edge: Optional[float]) -> None:
     """Pretty-print scanner results ranked by inverted edge."""
-    positive = [r for r in results if r["inverted_edge"] >= min_edge]
-    negative = [r for r in results if r["inverted_edge"] < min_edge]
 
     print("\n" + "═" * 76)
     print("  V4 SCANNER — HALF-TIME DRAW VALUE FINDER")
     print("  Ranked by INVERTED EDGE (Model A market − Model B fundamentals)")
     print("  Positive edge = market rates draw higher than fundamentals")
     print("═" * 76)
-    print(f"  {len(results)} fixtures scanned  |  "
-          f"{len(positive)} with edge ≥ {min_edge:.0%}  |  "
-          f"Today: {TODAY.date()}")
+    threshold = f" with edge ≥ {min_edge:.0%}" if min_edge is not None else " shown"
+    print(f"  {total} fixtures scanned  |  {len(visible)}{threshold}  |  "
+          f"Today: {datetime.now(UK).date()}")
     print()
 
-    if not positive:
-        print("  No matches with positive edge found.")
-        if negative:
-            print(f"  ({len(negative)} matches scanned, all with negative edge — market underpricing draws)")
+    if not visible:
+        print("  No fixtures match the filter.")
         return
 
     # Check if any results have real HT odds
-    has_ht = any("ht_draw_odds_real" in r for r in positive)
+    has_ht = any("ht_draw_odds_real" in r for r in visible)
 
     # Table header
     ht_col = "  HT-odds" if has_ht else ""
@@ -304,7 +266,7 @@ def print_scan_results(results: List[Dict], min_edge: float = 0.0) -> None:
     print(f"  {'-'*2}  {'-'*10}  {'-'*35} {'-'*6}  {'-'*7}  "
           f"{'-'*6} {'-'*6} {'-'*7}  {'-'*14}{'  '+'-'*8 if has_ht else ''}")
 
-    for i, r in enumerate(positive, 1):
+    for i, r in enumerate(visible, 1):
         match_str = f"{r['home_team']} vs {r['away_team']}"
         if len(match_str) > 35:
             match_str = match_str[:32] + "..."
@@ -330,20 +292,20 @@ def print_scan_results(results: List[Dict], min_edge: float = 0.0) -> None:
     print()
 
     # Detailed view for top matches (up to 5)
-    top_n = min(len(positive), 5)
-    if top_n > 0 and positive[0]["inverted_edge"] >= MARGINAL_EDGE:
+    top_n = min(len(visible), 5)
+    if top_n > 0 and visible[0]["inverted_edge"] >= MARGINAL_EDGE:
         print("─" * 76)
         print(f"  TOP {top_n} MATCH DETAILS:")
         from src.predict_v4 import V4Predictor
-        for r in positive[:top_n]:
+        for r in visible[:top_n]:
             V4Predictor.print_result(r)
 
     # Summary stats
-    if len(positive) >= 3:
-        edges = [r["inverted_edge"] for r in positive]
+    if len(visible) >= 3:
+        edges = [r["inverted_edge"] for r in visible]
         print("─" * 76)
         print(f"  EDGE SUMMARY:")
-        print(f"    Count:  {len(positive)}")
+        print(f"    Count:  {len(visible)}")
         print(f"    Mean:   {np.mean(edges):+.4f}")
         print(f"    Max:    {np.max(edges):+.4f}")
         strong = sum(1 for e in edges if e >= STRONG_EDGE)
@@ -399,51 +361,48 @@ def main():
                         help="Output results as JSON (machine-readable)")
     args = parser.parse_args()
 
-    # Route diagnostics to stderr when --json is set
-    _log = sys.stderr if args.json else sys.stdout
-
     fixtures = []
-
     if args.demo:
-        print("  Running demo with example matches...", file=_log)
-        fixtures = DEMO_FIXTURES
-
+        print("  Running demo with example matches...", file=sys.stderr)
+        fixtures.extend(DEMO_FIXTURES)
     elif not args.no_fetch and not args.fixtures and not args.match:
-        # Default: fetch live
         fixtures = fetch_fdco_fixtures()
-        if not fixtures:
-            print("  Falling back to demo mode (no live fixtures available).", file=_log)
-            fixtures = DEMO_FIXTURES
 
     if args.fixtures:
-        csv_fixtures = load_fixtures_from_csv(args.fixtures)
-        fixtures.extend(csv_fixtures)
-
-    if not args.demo and args.no_fetch and args.fixtures is None:
-        fixtures = DEMO_FIXTURES  # fallback
+        try:
+            fixtures.extend(load_fixtures_from_csv(args.fixtures))
+        except (OSError, ValueError, csv.Error) as e:
+            parser.error(str(e))
 
     for m in args.match:
-        if len(m) < 5:
-            print(f"  Skipping malformed --match: {m}")
-            continue
+        if not 5 <= len(m) <= 7:
+            parser.error("--match needs home away b365h b365d b365a [league] [date]")
+        odds = _odds(m[2:5])
+        if not odds:
+            parser.error("--match needs three finite odds greater than 1")
+        day = _parse_date(m[6]) if len(m) > 6 else datetime.now(UK).date()
+        if day is None:
+            parser.error("Invalid match date. Use YYYY-MM-DD.")
         fixtures.append({
-            "home":   m[0], "away": m[1],
-            "b365h":  float(m[2]), "b365d": float(m[3]), "b365a": float(m[4]),
+            "home": m[0], "away": m[1],
+            "b365h": odds[0], "b365d": odds[1], "b365a": odds[2],
             "league": m[5] if len(m) > 5 else "",
-            "date":   m[6] if len(m) > 6 else str(TODAY.date()),
+            "date": day.isoformat(),
         })
 
     if not fixtures:
-        print("No fixtures to scan. Use --demo or --match args.")
+        print("No fixtures to scan. Use --demo or --match args.", file=sys.stderr)
+        if args.json:
+            print("[]")
         return
 
-    min_edge = 0.0 if args.show_pass else args.min_edge
-    results  = run_scan(fixtures=fixtures, paths_file=args.paths, min_edge=min_edge)
-
+    results = run_scan(fixtures, paths_file=args.paths, enrich=not (args.demo or args.no_fetch))
+    min_edge = None if args.show_pass else args.min_edge
+    visible = [r for r in results if min_edge is None or r["inverted_edge"] >= min_edge]
     if args.json:
-        print(json.dumps(results, indent=2))
+        print(json.dumps(visible, indent=2))
     else:
-        print_scan_results(results, min_edge=min_edge)
+        print_scan_results(visible, len(results), min_edge)
 
 
 if __name__ == "__main__":

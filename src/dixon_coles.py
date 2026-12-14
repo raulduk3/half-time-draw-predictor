@@ -46,19 +46,20 @@ def tau(h: float, a: float, lam: float, mu: float, rho: float) -> float:
     return 1.0
 
 
+def _tau_rho_derivative(h: np.ndarray, a: np.ndarray,
+               lam: np.ndarray, mu: np.ndarray) -> np.ndarray:
+    return np.select(
+        [(h == 0) & (a == 0), (h == 0) & (a == 1),
+         (h == 1) & (a == 0), (h == 1) & (a == 1)],
+        [-lam * mu, lam, mu, -1.0],
+        default=0.0,
+    )
+
+
 def tau_vec(h: np.ndarray, a: np.ndarray,
             lam: np.ndarray, mu: np.ndarray, rho: float) -> np.ndarray:
     """Vectorized tau for arrays of (h, a, lam, mu)."""
-    t = np.ones(len(h))
-    m00 = (h == 0) & (a == 0)
-    m01 = (h == 0) & (a == 1)
-    m10 = (h == 1) & (a == 0)
-    m11 = (h == 1) & (a == 1)
-    t[m00] = np.maximum(1e-10, 1.0 - lam[m00] * mu[m00] * rho)
-    t[m01] = np.maximum(1e-10, 1.0 + lam[m01] * rho)
-    t[m10] = np.maximum(1e-10, 1.0 + mu[m10] * rho)
-    t[m11] = np.maximum(1e-10, 1.0 - rho)
-    return t
+    return np.maximum(1e-10, 1.0 + rho * _tau_rho_derivative(h, a, lam, mu))
 
 
 # ── Per-league Dixon-Coles model ─────────────────────────────────────────────
@@ -102,22 +103,27 @@ class DixonColes:
         rho      = x[2 * n + 1]
         return attack, defense, home_adv, rho
 
-    def _neg_log_likelihood(self, x: np.ndarray,
-                             h_arr: np.ndarray, a_arr: np.ndarray,
-                             hi_arr: np.ndarray, ai_arr: np.ndarray,
-                             weights: np.ndarray) -> float:
+    def _loss_and_gradient(self, x: np.ndarray,
+                           h_arr: np.ndarray, a_arr: np.ndarray,
+                           hi_arr: np.ndarray, ai_arr: np.ndarray,
+                           weights: np.ndarray) -> Tuple[float, np.ndarray]:
         attack, defense, home_adv, rho = self._decode(x)
-
         lam = np.exp(attack[hi_arr] + defense[ai_arr] + home_adv)
-        mu  = np.exp(attack[ai_arr] + defense[hi_arr])
+        mu = np.exp(attack[ai_arr] + defense[hi_arr])
 
-        t = tau_vec(h_arr, a_arr, lam, mu, rho)
-        ll = (
-            np.log(np.maximum(t, 1e-10))
-            + poisson.logpmf(h_arr, lam)
-            + poisson.logpmf(a_arr, mu)
-        )
-        return -np.sum(weights * ll)
+        slope = _tau_rho_derivative(h_arr, a_arr, lam, mu)
+        correction = np.maximum(1e-10, 1.0 + rho * slope)
+        ll = np.log(correction) + poisson.logpmf(h_arr, lam) + poisson.logpmf(a_arr, mu)
+
+        # Only a zero home score makes tau depend on lam. The away case mirrors it.
+        d_rho = np.where(correction > 1e-10, -weights * slope / correction, 0.0)
+        d_home = weights * (lam - h_arr) + (h_arr == 0) * rho * d_rho
+        d_away = weights * (mu - a_arr) + (a_arr == 0) * rho * d_rho
+        n = self.n_teams_
+        d_attack = np.bincount(hi_arr, d_home, n) + np.bincount(ai_arr, d_away, n)
+        d_defense = np.bincount(ai_arr, d_home, n) + np.bincount(hi_arr, d_away, n)
+        gradient = np.concatenate((d_attack, d_defense, [d_home.sum(), d_rho.sum()]))
+        return -np.sum(weights * ll), gradient
 
     def fit(self, df: pd.DataFrame, use_ft_fallback: bool = False) -> "DixonColes":
         """
@@ -169,22 +175,12 @@ class DixonColes:
         bounds += [(None, None)]  # home_adv
         bounds += [(-0.99, 0.99)]  # rho
 
-        # Constraint: sum of attack params = 0 (identifiability)
-        # We enforce this via a penalised objective instead of hard constraint
-        def obj(x):
-            nll = self._neg_log_likelihood(x, h_arr, a_arr, hi_arr, ai_arr, weights)
-            # Soft constraint on sum of attack params
-            penalty = 1e3 * (x[:n].sum() ** 2)
-            return nll + penalty
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            result = minimize(
-                obj, x0,
-                method="L-BFGS-B",
-                bounds=bounds,
-                options={"maxiter": 2000, "ftol": 1e-10, "gtol": 1e-8},
-            )
+        result = minimize(
+            self._loss_and_gradient, x0,
+            args=(h_arr, a_arr, hi_arr, ai_arr, weights),
+            method="L-BFGS-B", jac=True, bounds=bounds,
+            options={"maxiter": 2000, "ftol": 1e-10, "gtol": 1e-8},
+        )
 
         if not result.success:
             warnings.warn(
@@ -194,6 +190,9 @@ class DixonColes:
 
         self.params_   = result.x
         attack, defense, home_adv, rho = self._decode(result.x)
+        mean_attack = attack.mean()
+        attack -= mean_attack
+        defense += mean_attack
         self.home_adv_ = home_adv
         self.rho_      = rho
         self.fitted_   = True

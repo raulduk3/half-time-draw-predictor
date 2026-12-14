@@ -50,6 +50,7 @@ np.random.seed(42)
 sys.path.insert(0, ".")
 
 from src.features import XG_ROLLING_FEATURES
+from src.history import dataset_path
 
 
 class _NumpyEncoder(json.JSONEncoder):
@@ -64,10 +65,7 @@ class _NumpyEncoder(json.JSONEncoder):
         return super().default(obj)
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-# Use v3 if xG merge has been run, otherwise fall back to v2
-_V3_PATH = Path("data/processed/mega_dataset_v3.parquet")
-_V2_PATH = Path("data/processed/mega_dataset_v2.parquet")
-DATA_PATH = _V3_PATH if _V3_PATH.exists() else _V2_PATH
+DATA_PATH = dataset_path()
 OUT_DIR   = Path("models/v4")
 PLOTS_DIR = OUT_DIR / "plots"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -75,7 +73,7 @@ PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 TARGET    = "y_ht_draw"
-TODAY     = pd.Timestamp("2026-02-22")
+TODAY     = pd.Timestamp.today().normalize()
 
 MODEL_A_FEATURES = [
     "log_home_win_odds", "log_draw_odds", "log_away_win_odds",
