@@ -101,3 +101,9 @@ class TargetTruthTests(unittest.TestCase):
     def test_referee_csv_incomplete_scores_have_no_target(self):
         target = self.raw(self.missing())["y_ht_draw"]
         self.assertTrue(target.isna().all(), f"Missing scores received labels {target.tolist()}")
+
+    def test_incremental_parser_excludes_incomplete_scores(self):
+        frame = pd.concat([self.complete, self.missing()], ignore_index=True)
+        parsed = update._read_results(frame.to_csv(index=False, date_format="%d/%m/%Y").encode())
+        self.assertEqual(len(parsed), 6)
+        self.assertTrue(parsed[["HTHG", "HTAG"]].notna().all().all())
