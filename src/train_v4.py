@@ -231,58 +231,9 @@ print(f"    Model A (calibrated) — test AUC: {a_te_auc_cal:.4f}, Brier: {a_te_
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[9] Training Model B — XGBoost (Optuna, 30 trials)...")
 
-dtrain_b = xgb.DMatrix(Xb_tr, label=y_train, feature_names=model_b_features)
-dval_b   = xgb.DMatrix(Xb_va, label=y_val,   feature_names=model_b_features)
-dtest_b  = xgb.DMatrix(Xb_te, label=y_test,  feature_names=model_b_features)
-
-def xgb_b_objective(trial):
-    params = {
-        "objective":        "binary:logistic",
-        "eval_metric":      "auc",
-        "tree_method":      "hist",
-        "max_depth":        trial.suggest_int("max_depth", 3, 7),
-        "eta":              trial.suggest_float("eta", 0.01, 0.2, log=True),
-        "subsample":        trial.suggest_float("subsample", 0.5, 1.0),
-        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
-        "min_child_weight": trial.suggest_int("min_child_weight", 20, 200),
-        "gamma":            trial.suggest_float("gamma", 0.0, 5.0),
-        "alpha":            trial.suggest_float("alpha", 0.0, 5.0),
-        "lambda":           trial.suggest_float("lambda", 1.0, 15.0),
-        "n_jobs":           -1,
-        "seed":             42,
-        "verbosity":        0,
-    }
-    bst = xgb.train(
-        params, dtrain_b, num_boost_round=500,
-        evals=[(dval_b, "val")], early_stopping_rounds=30,
-        verbose_eval=False,
-    )
-    return roc_auc_score(y_val, bst.predict(dval_b))
-
-study_b = optuna.create_study(
-    direction="maximize",
-    sampler=optuna.samplers.TPESampler(seed=42),
+study_b, xgb_b, pb_xgb_tr, pb_xgb_va, pb_xgb_te = steps.fit_xgboost(
+    Xb_tr, Xb_va, Xb_te, y_train, y_val, y_test, model_b_features
 )
-study_b.optimize(xgb_b_objective, n_trials=30, show_progress_bar=True)
-
-print(f"    Best val AUC: {study_b.best_value:.4f}")
-print(f"    Best params:  {study_b.best_params}")
-
-best_params_b = {
-    "objective": "binary:logistic", "eval_metric": "auc",
-    "tree_method": "hist", "n_jobs": -1, "seed": 42, "verbosity": 0,
-    **study_b.best_params,
-}
-xgb_b = xgb.train(
-    best_params_b, dtrain_b, num_boost_round=1000,
-    evals=[(dval_b, "val")], early_stopping_rounds=30,
-    verbose_eval=False,
-)
-print(f"    XGB best iteration: {xgb_b.best_iteration}")
-
-pb_xgb_tr = xgb_b.predict(dtrain_b)
-pb_xgb_va = xgb_b.predict(dval_b)
-pb_xgb_te = xgb_b.predict(dtest_b)
 
 b_xgb_tr_auc = roc_auc_score(y_train, pb_xgb_tr)
 b_xgb_va_auc = roc_auc_score(y_val,   pb_xgb_va)
@@ -294,33 +245,9 @@ print(f"    XGB — train: {b_xgb_tr_auc:.4f}, val: {b_xgb_va_auc:.4f}, test: {b
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[10] Training Model B — LightGBM...")
 
-lgb_tr_b = lgb.Dataset(Xb_tr, label=y_train, feature_name=model_b_features)
-lgb_va_b = lgb.Dataset(Xb_va, label=y_val,   reference=lgb_tr_b)
-
-lgb_params_b = {
-    "objective":         "binary",
-    "metric":            "auc",
-    "boosting_type":     "gbdt",
-    "learning_rate":     0.05,
-    "num_leaves":        31,
-    "max_depth":         6,
-    "min_child_samples": 100,
-    "subsample":         0.8,
-    "colsample_bytree":  0.8,
-    "reg_alpha":         0.5,
-    "reg_lambda":        2.0,
-    "random_state":      42,
-    "verbose":           -1,
-    "n_jobs":            -1,
-}
-lgb_b = lgb.train(
-    lgb_params_b, lgb_tr_b, num_boost_round=1000, valid_sets=[lgb_va_b],
-    callbacks=[lgb.early_stopping(50, verbose=False), lgb.log_evaluation(-1)],
+lgb_b, pb_lgb_tr, pb_lgb_va, pb_lgb_te = steps.fit_lightgbm(
+    Xb_tr, Xb_va, Xb_te, y_train, y_val, model_b_features
 )
-
-pb_lgb_tr = lgb_b.predict(Xb_tr)
-pb_lgb_va = lgb_b.predict(Xb_va)
-pb_lgb_te = lgb_b.predict(Xb_te)
 
 b_lgb_tr_auc = roc_auc_score(y_train, pb_lgb_tr)
 b_lgb_va_auc = roc_auc_score(y_val,   pb_lgb_va)
@@ -332,16 +259,9 @@ print(f"    LGB — train: {b_lgb_tr_auc:.4f}, val: {b_lgb_va_auc:.4f}, test: {b
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[11] Selecting best Model B and calibrating...")
 
-if b_lgb_va_auc >= b_xgb_va_auc:
-    best_b_name  = "LightGBM"
-    pb_b_va      = pb_lgb_va
-    pb_b_te      = pb_lgb_te
-    print(f"    → Using LightGBM (val AUC {b_lgb_va_auc:.4f} ≥ XGB {b_xgb_va_auc:.4f})")
-else:
-    best_b_name  = "XGBoost"
-    pb_b_va      = pb_xgb_va
-    pb_b_te      = pb_xgb_te
-    print(f"    → Using XGBoost (val AUC {b_xgb_va_auc:.4f} > LGB {b_lgb_va_auc:.4f})")
+best_b_name, pb_b_va, pb_b_te = steps.select_model_b(
+    b_lgb_va_auc, b_xgb_va_auc, pb_lgb_va, pb_xgb_va, pb_lgb_te, pb_xgb_te
+)
 
 iso_b, pb_b_te_cal = steps.calibrate(pb_b_va, y_val, pb_b_te)
 b_te_auc_cal, b_te_brier_cal = steps.scores(y_test, pb_b_te_cal)
