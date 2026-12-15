@@ -68,3 +68,10 @@ class InputTests(unittest.TestCase):
         val["result"] = 1
         test["result"] = 1
         self.assertEqual(ev.prepare(train, val, test, ["A"]).constant, .25)
+
+    def test_league_rates_use_train_results_and_flag_unknown_leagues(self):
+        train, val, test = tables()
+        test.loc[3, "league"] = "Z"
+        rates, missing = ev.prepare(train, val, test, ["A"]).league_rates()
+        np.testing.assert_array_equal(rates, [.5, .5, 0, .25])
+        self.assertEqual(missing, 1)

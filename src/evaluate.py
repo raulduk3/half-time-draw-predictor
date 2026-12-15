@@ -73,3 +73,7 @@ class Partitions:
     @property
     def constant(self):
         return self.train.result.mean()
+
+    def league_rates(self):
+        rates = self.test.league.map(self.train.groupby("league").result.mean())
+        return rates.fillna(self.constant), int(rates.isna().sum())
