@@ -273,6 +273,20 @@ class FeatureTimeTests(unittest.TestCase):
         self.assertLaterChange(original, perturbed, matches.index > 35, ["dc_draw_prob"])
         self.assertUnchanged(original, perturbed, matches.index <= 35, ["dc_draw_prob"])
 
+    @unittest.expectedFailure
+    def test_dixon_coles_holdout_excludes_future_results(self):
+        # Unmarked focused run failed: row 90 changed selected xi 0.005 -> 0.007;
+        # row 60 probability changed 0.40478503844562364 -> 0.4047932548892443.
+        matches = _team_history()
+        changed = matches.copy()
+        changed.loc[90, ["HTHG", "HTAG", "y_ht_draw"]] = [0, 0, 1]
+        original_decay, changed_decay = _quiet(tune_decay, matches), _quiet(tune_decay, changed)
+        original, models = _v4_features(matches, original_decay)
+        perturbed, _ = _v4_features(changed, changed_decay)
+        self.assertIn("E0", models[0].league_models_)
+        self.assertLaterChange(original, perturbed, matches.index > 90, ["dc_draw_prob"])
+        self.assertUnchanged(original, perturbed, matches.index <= 90, ["dc_draw_prob"])
+
 
 if __name__ == "__main__":
     unittest.main()
