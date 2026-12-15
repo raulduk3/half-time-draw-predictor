@@ -158,3 +158,18 @@ class FitTests(unittest.TestCase):
             for fit, predict in zip(fits, predictions):
                 pd.testing.assert_frame_equal(fit.args[0], train.iloc[:49])
                 pd.testing.assert_frame_equal(predict.args[0], train.iloc[49:])
+
+    def test_model_b_selection_excludes_test_rows(self):
+        xgb, lgb = self.boosters()
+        for call in xgb:
+            [(validation, _)] = call.kwargs["evals"]
+            np.testing.assert_array_equal(validation.get_data().toarray(), self.val)
+            np.testing.assert_array_equal(validation.get_label(), self.v)
+        [validation] = lgb.kwargs["valid_sets"]
+        np.testing.assert_array_equal(validation.data, self.val)
+        np.testing.assert_array_equal(validation.label, self.v)
+        self.assertEqual(script_calls("steps.select_model_b")[0][:2], ("b_lgb_va_auc", "b_xgb_va_auc"))
+        for test in [self.t, self.v]:
+            winner, selected, _ = steps.select_model_b(.6, .7, self.t, self.v, test, 1 - test)
+            self.assertEqual(winner, "XGBoost")
+            np.testing.assert_array_equal(selected, self.v)
