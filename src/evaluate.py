@@ -122,3 +122,17 @@ def log_loss(p, negative, positive):
     clipped = np.clip(p, 1e-15, 1 - 1e-15)
     losses = -negative * np.log1p(-clipped) - positive * np.log(clipped)
     return losses.sum(axis=1) / (negative + positive).sum(axis=1)
+
+
+def calibration(p, negative, positive):
+    # Each distinct probability is present once in p, which is sorted.
+    edges = np.searchsorted(p, np.arange(1, 10) / 10)
+    counts = positive + negative
+
+    def by_bin(values):
+        sums = np.cumsum(values, axis=1)
+        prefix = np.column_stack((np.zeros(len(values)), sums))
+        return np.diff(prefix[:, np.r_[0, edges, len(p)]], axis=1)
+
+    n = by_bin(counts)
+    return n, _ratio(by_bin(counts * p), n), _ratio(by_bin(positive), n)

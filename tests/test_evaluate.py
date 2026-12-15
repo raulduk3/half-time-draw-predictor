@@ -124,3 +124,14 @@ class MetricTests(unittest.TestCase):
         total = math.log(1e-15) + math.log(1 - upper) + 2 * math.log(upper) + 2 * math.log(.75)
         self.assertAlmostEqual(ev.log_loss(p, negative, positive)[0], -total / 6)
         np.testing.assert_array_equal(p, [0., .25, .75, 1.])
+
+    def test_calibration_bins_include_boundaries_and_empty_bins(self):
+        p = np.array([0., .099, .1, .3, .9, 1.])
+        negative = np.array([[1, 0, 0, 1, 1, 0]])
+        positive = np.array([[0, 1, 1, 0, 0, 2]])
+        count, mean, observed = ev.calibration(p, negative, positive)
+        np.testing.assert_array_equal(count[0], [2, 1, 0, 1, 0, 0, 0, 0, 0, 3])
+        np.testing.assert_allclose(mean[0, [0, 1, 3, 9]], [.0495, .1, .3, 2.9/3])
+        np.testing.assert_allclose(observed[0, [0, 1, 3, 9]], [.5, 1, 0, 2/3])
+        self.assertTrue(np.isnan(mean[count == 0]).all())
+        self.assertTrue(np.isnan(observed[count == 0]).all())
