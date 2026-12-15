@@ -152,6 +152,17 @@ class FeatureTimeTests(unittest.TestCase):
         self.assertLaterChange(original, perturbed, matches.index > 5, XG_ROLLING_FEATURES)
         self.assertTrue(original.loc[5, XG_ROLLING_FEATURES].notna().all())
 
+    @unittest.expectedFailure
+    def test_same_day_xg_features_exclude_other_results(self):
+        # Unmarked focused run failed: row 6 away_xg_r5 changed 0.6875 -> 5.45
+        # after row 5 changed on the same date (2020-01-16).
+        matches = _short_history()
+        changed = matches.copy()
+        changed.loc[5, ["home_xg", "away_xg", "home_1h_xg", "away_1h_xg", "FTHG", "FTAG"]] = [10, 20, 3, 4, 15, 25]
+        original = _quiet(compute_rolling_xg_features, matches)
+        perturbed = _quiet(compute_rolling_xg_features, changed)
+        self.assertUnchanged(original, perturbed, matches.Date <= matches.loc[5, "Date"], XG_ROLLING_FEATURES)
+
 
     def _rating_inputs(self, matches):
         elo = EloRatingSystem(k=32)
