@@ -163,6 +163,34 @@ class FeatureTimeTests(unittest.TestCase):
         perturbed = _quiet(compute_rolling_xg_features, changed)
         self.assertUnchanged(original, perturbed, matches.Date <= matches.loc[5, "Date"], XG_ROLLING_FEATURES)
 
+    def test_match_history_uses_only_prior_team_results(self):
+        matches = _short_history()
+        changed = matches.copy()
+        changed.loc[5, ["HTHG", "HTAG", "FTHG", "FTAG", "xg_home", "xg_away"] + STAT_COLUMNS] = np.arange(101, 119)
+        before, after = MatchHistory(matches), MatchHistory(changed)
+        predictor_before, predictor_after = V4Predictor(), V4Predictor()
+        predictor_before.history, predictor_after.history = before, after
+        for row in matches.loc[matches.Date <= matches.loc[5, "Date"]].itertuples():
+            for team in (row.HomeTeam, row.AwayTeam):
+                self.assertEqual(before.form(team, row.Date), after.form(team, row.Date))
+        self.assertNotEqual(before.form("B", matches.loc[7, "Date"]), after.form("B", matches.loc[7, "Date"]))
+        for predictor, source in ((predictor_before, matches), (predictor_after, changed)):
+            # Existing feature columns reproduce the incremental function's real contract.
+            frame = source.copy()
+            for prefix in ("home_", "away_"):
+                for key in before.form("A", matches.loc[7, "Date"]):
+                    frame[prefix + key] = np.nan
+            updated = incremental_features(frame.iloc[:5], frame.iloc[5:])
+            for i in range(5, len(frame)):
+                row = frame.iloc[i]
+                for as_home, team in ((True, row.HomeTeam), (False, row.AwayTeam)):
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        expected = predictor._get_team_form(team, as_home, row.Date)
+                    for name, value in expected.items():
+                        self.assertAlmostEqual(updated.loc[i, name], value, msg=f"row {i}: {name}")
+        self.assertEqual(before.form("A", matches.loc[7, "Date"])["gf_r5"], 0.2)
+        self.assertEqual(before.form("B", matches.loc[7, "Date"])["gf_r5"], 0.8)
+
 
     def _rating_inputs(self, matches):
         elo = EloRatingSystem(k=32)
