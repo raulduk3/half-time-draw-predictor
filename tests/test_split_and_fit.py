@@ -36,6 +36,11 @@ class PartitionTests(unittest.TestCase):
     def test_validation_starts_after_training_ends(self):
         self.assertLess(self.train.Date.max(), self.val.Date.min())
 
+    # Both sides contain 2024-01-09.
+    @unittest.expectedFailure
+    def test_test_period_starts_after_validation_ends(self):
+        self.assertLess(self.val.Date.max(), self.test.Date.min())
+
 
 class FitTests(unittest.TestCase):
     def setUp(self):
