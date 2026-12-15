@@ -44,6 +44,10 @@ class ReportedMetrics(unittest.TestCase):
         self.assertAlmostEqual(brier, (.01 + .36 + .49 + .09) / 4)
 
     def test_scores_use_aligned_test_labels_and_probabilities(self):
+        from tests.test_split_and_fit import script_calls
+
+        self.assertEqual(script_calls("steps.scores"), [("y_test", "pa_te_cal"), ("y_test", "pb_b_te_cal")])
+        self.assertEqual(script_calls("steps.market_scores"), [("test_df", "y_test")])
         odds = pd.DataFrame({"B365H": [2., 2., 4.], "B365D": [4., np.nan, 2.], "B365A": 4.})
         y = np.array([0, 0, 1])
         _, valid, auc, brier = steps.market_scores(odds, y)
