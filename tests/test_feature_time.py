@@ -287,6 +287,19 @@ class FeatureTimeTests(unittest.TestCase):
         self.assertLaterChange(original, perturbed, matches.index > 90, ["dc_draw_prob"])
         self.assertUnchanged(original, perturbed, matches.index <= 90, ["dc_draw_prob"])
 
+    def test_dixon_coles_fixed_decay_holdout_ignores_future_results(self):
+        matches = _team_history()
+        changed = matches.copy()
+        changed.loc[90, ["HTHG", "HTAG", "y_ht_draw"]] = [0, 0, 1]
+        original, models = _v4_features(matches)
+        perturbed, changed_models = _v4_features(changed)
+        self.assertUnchanged(original, perturbed, matches.index >= 0, ["dc_draw_prob"])
+        # The mutation changes the final fit, while the early fit stays fixed.
+        self.assertFalse(np.array_equal(
+            models[0].league_models_["E0"].params_,
+            changed_models[0].league_models_["E0"].params_,
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
