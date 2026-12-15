@@ -109,6 +109,34 @@ class CandidateTests(unittest.TestCase):
             self.assertAlmostEqual(one.t[-4], alone[column].max())
             self.assertGreater(X.iloc[len(train):][column].max(), alone[column].max())
 
+    def test_team_history_uses_unique_prior_fixtures_at_quote_time(self):
+        history = pd.DataFrame([
+            self.fixture("2020-01-01", HomeTeam="Team", AwayTeam="X", HTHG=1),
+            self.fixture("2020-01-01", HomeTeam="Team", AwayTeam="X", HTHG=1),
+            self.fixture("2020-01-02", HomeTeam="X", AwayTeam="Team", HTHG=0, HTAG=2),
+            self.fixture("2020-01-03", HomeTeam="Team", AwayTeam="X"),
+            self.fixture("2020-01-04", HomeTeam="Team", AwayTeam="X", HTHG=9),
+            self.fixture("2020-01-01", HomeTeam="Team", AwayTeam="Y", HTHG=9, HTAG=9),
+            self.fixture("2020-01-01", HomeTeam="Team", AwayTeam="Y", league="E1", HTHG=np.nan),
+            self.fixture("2020-01-02", HomeTeam="Team", AwayTeam="Z", HTHG=3),
+            self.fixture("2020-01-02", HomeTeam="Team", AwayTeam="Z", HTHG=0, HTAG=3),
+            self.fixture("2020-01-01", HomeTeam="Team", AwayTeam="W", HTHG=8, ft_only=True),
+        ], index=[4] * 10)
+        rows = pd.DataFrame([
+            self.fixture("2020-01-05", as_of="2020-01-03T12:00:00Z", HomeTeam="Team", AwayTeam="X"),
+            self.fixture("2020-01-05", as_of="2020-01-03T12:00:00Z", HomeTeam="X", AwayTeam="Team"),
+        ], index=[7, 3])
+        original = history.copy(deep=True)
+        X = cand.features(rows, history)
+        np.testing.assert_array_equal(X.home_history_count, [2, 2])
+        np.testing.assert_array_equal(X.away_history_count, [2, 2])
+        self.assertAlmostEqual(X.loc[7, "home_ht_gf"], (3 + 10 * .75) / 12)
+        self.assertAlmostEqual(X.loc[7, "home_ht_ga"], (0 + 10 * .75) / 12)
+        self.assertAlmostEqual(X.loc[7, "home_ht_gf"], X.loc[3, "away_ht_gf"])
+        pd.testing.assert_frame_equal(history, original)
+        with self.assertRaisesRegex(ValueError, "Quote date"):
+            cand.features(rows.assign(as_of="2020-01-06"), history)
+
 
 if __name__ == "__main__":
     unittest.main()
