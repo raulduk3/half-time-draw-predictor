@@ -1,9 +1,8 @@
 """Temporal feature rules on small histories, without data or model files."""
 
-import ast
+import sys
 import contextlib
 import io
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -22,26 +21,17 @@ from src.predict_v4 import V4Predictor
 from src.v4_steps import add_model_b_extra, fit_team_features, tune_decay
 
 
-ROOT = Path(__file__).resolve().parents[1]
+from src import features
+from src.update_data import compute_features_for_new_rows as incremental_features
+
+with patch.dict(sys.modules, {"features": features}):
+    from src.build_mega_dataset import compute_rolling_stats as rolling_stats
+    from src.build_mega_dataset import compute_league_draw_rates as league_rates
+
+
 STAT_COLUMNS = ["HS", "AS", "HST", "AST", "HC", "AC", "HF", "AF", "HY", "AY", "HR", "AR"]
 FORM_COLUMNS = [f"{side}_{stat}_r5" for side in ("home", "away") for stat in ("gf", "ga", "gd")]
 REST_COLUMNS = ["home_days_since_last", "away_days_since_last"]
-
-
-def _source_function(path, name):
-    """Execute one actual pure function, without the script's module body."""
-    source = ROOT / path
-    parsed = ast.parse(source.read_text(), filename=str(source))
-    function = next(node for node in parsed.body if isinstance(node, ast.FunctionDef) and node.name == name)
-    isolated = ast.Module(body=[function], type_ignores=[])
-    namespace = {"pd": pd, "np": np, "List": list, "MatchHistory": MatchHistory}
-    exec(compile(isolated, str(source), "exec"), namespace)
-    return namespace[name]
-
-
-rolling_stats = _source_function("src/build_mega_dataset.py", "compute_rolling_stats")
-league_rates = _source_function("src/build_mega_dataset.py", "compute_league_draw_rates")
-incremental_features = _source_function("src/update_data.py", "compute_features_for_new_rows")
 
 
 def _quiet(function, *args, **kwargs):
