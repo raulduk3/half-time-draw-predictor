@@ -197,3 +197,26 @@ Example, not part of the specification:
 - `interval` gives the value, the percentile limits and the number of draws with a defined value.
 - `best_baselines`, `differences` and `verdict` compare a model with the best baseline of a metric, in the direction of that metric.
 - `report` writes each group with its metrics, its calibration table, its comparisons and the command of the run.
+
+## 7. Candidate experiments
+
+#### SDD-7.1 Clean inputs and periods
+<!-- id: SDD-7.1 | implements: SRS-EX-02, SRS-EX-03 | code: src/clean_matches.py | tests: tests/test_clean_matches.py -->
+
+- `clean_matches` gives the accepted matches and the rejected source rows; each source row is in one of the two results, and a rejected row has one reason.
+- `strict_periods` cuts the matches at two dates, so that no date is in two periods. It does not change its input.
+
+#### SDD-7.2 Candidate features and estimators
+<!-- id: SDD-7.2 | implements: SRS-EX-04, SRS-EX-05, SRS-EX-06, SRS-EX-07 | code: src/candidates.py | tests: tests/test_candidates.py -->
+
+- `features` makes the inputs of each candidate for the full ordered set of matches and fits nothing. It reads the earlier fixtures of each team and of each league only, and a league with no earlier result gets fixed neutral values.
+- `fit_candidate` fits the spline knots, the category sets and the scales on the training rows that it receives, and it refuses a training row with no complete half-time score.
+- `CandidateModel.predict_proba` is the one path of each estimate; the candidate D adds the chance of a draw with goals to the chance of a half with no goal.
+
+#### SDD-7.3 Selection, saved models and replay
+<!-- id: SDD-7.3 | implements: SRS-EX-08, SRS-EX-09, SRS-EX-10 | code: src/experiments.py, src/experiment_report.py | tests: tests/test_experiments.py -->
+
+- `choose` takes the setting of each candidate and the primary candidate by the Brier score of the validation matches.
+- `save_model` refuses to write over a saved model, and `load_model` refuses a file whose digest is not the digest of the selection; `select` and `replay` refuse a second run.
+- `attach_candidates` puts each candidate estimate beside the reference forecast by the match identifier and raises an error when the fixtures differ.
+- `src/experiment_report.py` builds its reports from the frozen replay only.

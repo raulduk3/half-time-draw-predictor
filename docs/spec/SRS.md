@@ -363,3 +363,62 @@ No system requirements yet. The first changes that the owner accepts add them he
 <!-- id: SRS-EV-08 | sdd: SDD-6.3 -->
 
 - Verified by: a test that makes the report from a sample table and reads its parts.
+
+## EX. Candidate experiments
+<!-- section: SRS-EX | sys: SYS-EX-01 -->
+
+**EX-02.** The candidate inputs MUST accept only a match with a valid date, complete scores and valid prices.
+<!-- id: SRS-EX-02 | sdd: SDD-7.1 -->
+
+- Behavior: each source row is accepted or rejected one time. A rejected row has one reason.
+- Verified by: a test with two valid matches and one row for each reason.
+
+**EX-03.** The three periods of an experiment MUST share no date.
+<!-- id: SRS-EX-03 | sdd: SDD-7.1 -->
+
+- Behavior: the cut is at the start of a date, so that each match of one date is in one period.
+- Verified by: a test with matches just before and just after each cut.
+
+**EX-04.** The features of a candidate MUST use only fixtures from before the quote time of the match.
+<!-- id: SRS-EX-04 | sdd: SDD-7.2 -->
+
+- Behavior: this applies to the values of each team and of each league. A league with no earlier result gets fixed neutral values.
+- Behavior: a change of a result changes only the features of later matches, and it changes no estimate of an earlier match.
+- Verified by: tests with hand values for the team values and the league values; a test that changes later results.
+
+**EX-05.** The features of a candidate MUST be equal for a set of matches and for one match of that set.
+<!-- id: SRS-EX-05 | sdd: SDD-7.2 -->
+
+- Behavior: the features hold no score and no target of the match.
+- Verified by: a test that compares the features and the estimates of the two paths.
+
+**EX-06.** Each candidate MUST fit its transformations on its training rows only.
+<!-- id: SRS-EX-06 | sdd: SDD-7.2 -->
+
+- Behavior: a price of a held-out match changes no spline knot. A training row with no complete half-time score stops the fit.
+- Verified by: a test that adds held-out prices outside the range of the training prices.
+
+**EX-07.** Each candidate MUST make its estimate from the market shares of the three full-time prices of the match.
+<!-- id: SRS-EX-07 | sdd: SDD-7.2 -->
+
+- Behavior: the estimate of the first candidate rises with the market share of the draw. The league adjustment of the second candidate is smaller for a league with few matches, and a league that the fit did not see gets none.
+- Behavior: the favourite gap and its direction come from the shares of the home win and the away win. The fourth candidate adds the chance of a draw with goals to the chance of a half with no goal.
+- Verified by: four tests with hand values.
+
+**EX-08.** An experiment MUST choose the setting of each candidate and the primary candidate from the validation matches only.
+<!-- id: SRS-EX-08 | sdd: SDD-7.3 -->
+
+- Behavior: the measure is the Brier score. An estimate that is no probability stops the choice.
+- Verified by: a test with three candidates and hand values.
+
+**EX-09.** An experiment MUST NOT write over a saved model, a selection or a replay.
+<!-- id: SRS-EX-09 | sdd: SDD-7.3 -->
+
+- On failure: a second selection or a second replay stops with an error. A saved model whose content changed after the selection is refused.
+- Verified by: a test that saves a model two times and loads it with a wrong digest.
+
+**EX-10.** The replay MUST give each candidate the same matches as the reference forecast.
+<!-- id: SRS-EX-10 | sdd: SDD-7.3 -->
+
+- On failure: the replay stops when the fixtures of a candidate and of the reference differ.
+- Verified by: a test that puts two candidate estimates beside the reference in a different order.
