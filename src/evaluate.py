@@ -304,3 +304,208 @@ def load_reference():
         if not np.allclose(steps.scores(scored.result, scored[model]), expected, atol=1e-7, rtol=0):
             raise ValueError(f"{model} failed the reference replay")
     return tables
+
+
+@dataclass
+class GroupResult:
+    name: str
+    n: int
+    draws: int
+    scores: dict
+    comparisons: list
+    calibration: list
+
+
+def summarize(name, frame, models, repeats, rng):
+    samples = bootstrap(frame, [*BASELINES, *models], repeats, rng)
+    scores = {}
+    comparisons = []
+    bins = []
+    for forecast, values in samples.items():
+        scores[forecast] = {metric: interval(values[metric]) for metric in METRICS}
+        for i, count in enumerate(values["count"][0]):
+            predicted = interval(values["predicted"][:, i])
+            observed = interval(values["observed"][:, i])
+            bins.append((forecast, i, int(count), predicted, observed))
+    for metric in METRICS:
+        winners = best_baselines(samples, metric)
+        for model in models:
+            fixed, reselected = differences(samples, model, metric)
+            comparisons.append((metric, model, winners, fixed, reselected))
+    return GroupResult(name, len(frame), int(frame.result.sum()), scores, comparisons, bins)
+
+
+@dataclass
+class Evaluation:
+    groups: list[GroupResult]
+    sizes: list[int]
+    dates: list[tuple[str, str]]
+    overlaps: dict[str, str]
+    fallback: int
+    inferred: int
+    constant: float
+    repeats: int
+    seed: int
+
+
+def evaluate(train, validation, test, models, *, repeats=2000, seed=42):
+    """Evaluate all supplied model columns and all baselines on the same test rows."""
+    data = prepare(train, validation, test, models)
+    frame, fallback = forecasts(data)
+    rng = np.random.default_rng(seed)
+    results = [summarize(name, part, models, repeats, rng)
+               for name, part in groups(frame, data.overlaps)]
+    parts = (data.train, data.validation, frame)
+    sizes = [len(part) for part in parts]
+    dates = [(part.date.min().date().isoformat(), part.date.max().date().isoformat()) for part in parts]
+    inferred = len(frame)
+    if "season" in frame:
+        inferred = int(frame.season.astype("string").fillna("").str.strip().eq("").sum())
+    return Evaluation(results, sizes, dates, data.overlaps, fallback, inferred, data.constant, repeats, seed)
+
+
+def _number(value):
+    if not np.isfinite(value):
+        return "unavailable"
+    return f"{value:.3g}" if 0 < abs(value) < 1e-6 else f"{value:.6f}"
+
+
+def _bounds(estimate):
+    if not estimate.valid:
+        return "unavailable"
+    return f"[{_number(estimate.low)}, {_number(estimate.high)}]"
+
+
+def _table(headers, rows):
+    def line(cells):
+        return "| " + " | ".join(str(c).replace("|", "&#124;").replace("\n", " ") for c in cells) + " |"
+
+    return "\n".join([line(headers), line(["---"] * len(headers)), *map(line, rows)])
+
+
+def _group_report(group, repeats):
+    yield f"## {group.name}"
+    yield f"{group.n:,} matches. {group.draws:,} half-time draws ({group.draws / group.n:.2%})."
+    scores = []
+    for name, metrics in group.scores.items():
+        row = [name]
+        for estimate in metrics.values():
+            label = f"{_number(estimate.value)} {_bounds(estimate)}"
+            if estimate.valid != repeats:
+                label += f" ({estimate.valid} valid)"
+            row.append(label)
+        scores.append(row)
+    yield _table(["Forecast", *METRICS], scores)
+
+    rows = []
+    for metric, name, winners, fixed, reselected in group.comparisons:
+        rows.append([name, metric, ", ".join(winners) or "unavailable", _number(fixed.value),
+                     _bounds(fixed), verdict(fixed, metric), _bounds(reselected),
+                     verdict(reselected, metric), fixed.valid])
+    yield _table(["Model", "Metric", "Best baseline", "Difference", "Fixed 95% interval",
+                  "Fixed result", "Reselected 95% interval", "Reselected result", "Valid"], rows)
+
+    rows = []
+    for name, i, count, predicted, observed in group.calibration:
+        limits = f"[{i/10:.1f}, {(i+1)/10:.1f}" + ("]" if i == 9 else ")")
+        rows.append([name, limits, count, _number(predicted.value), _bounds(predicted),
+                     _number(observed.value), _bounds(observed), observed.valid])
+    bins = _table(["Forecast", "Bin", "Matches", "Mean forecast", "95% interval",
+                   "Draw rate", "95% interval", "Valid"], rows)
+    yield "<details>\n<summary>Calibration by forecast and probability bin</summary>\n\n" + bins + "\n\n</details>"
+
+
+def report(result, command, *, reference=False):
+    """Format estimates from a single run. Do not select winners from rounded values."""
+    full = result.groups[0]
+    parts = ["# Half-time draw evaluation", f"Full period results on {full.n:,} matches"]
+    summary = {}
+    for metric, model, winners, fixed, _ in full.comparisons:
+        summary.setdefault(model, [model]).append(verdict(fixed, metric))
+    parts.append(_table(["Against the best baseline", *METRICS], summary.values()))
+    if reference:
+        parts.append("This replay uses the saved V4 models and the reconstructed training inputs. "
+                     "It measures historical probability estimates only. "
+                     "The original V3 file is absent. The default predictor uses different inputs. "
+                     "See [Stage 1 evidence](TRUTH.md) for the feature and split limitations.")
+    parts.extend(["## Method", "Reproduce the tables from the project root.",
+                  f"```sh\nsource .venv/bin/activate && {command}\n```"])
+    parts.append(_table(["Partition", "First date", "Last date", "Matches"],
+                        [[name, *dates, f"{n:,}"] for name, dates, n in
+                         zip(("Train", "Validation", "Test"), result.dates, result.sizes)]))
+    if result.overlaps:
+        shared = ", ".join(f"{name} ({date})" for name, date in result.overlaps.items())
+        parts.append(f"The partitions share boundary dates at {shared}. Match identifiers are disjoint.")
+    if len(result.groups) > 1 and result.groups[1].name == "After validation":
+        removed = full.n - result.groups[1].n
+        parts.append(f"The separate check after validation excludes {removed:,} test matches on the final validation date. "
+                     "It keeps all fitted forecasts fixed. It cannot remove earlier overlap or feature leakage.")
+    if reference:
+        parts.append("The replay merges the bundled V2 history with Understat expected goals in memory. "
+                     "It uses the cutoff and positional split from the reference metrics. "
+                     "It checks both models against the saved test AUC and Brier scores before the comparison. "
+                     "The evaluator uses double precision for all scores. "
+                     "The reference fit reused validation data for model selection and calibration.")
+    parts.extend([
+        f"Constant uses the train draw rate ({result.constant:.6f}). League uses each league’s train rate. "
+        f"The global rate replaced unavailable league rates for {result.fallback:,} test matches.",
+        "Market uses the normalized full-time draw probability. Isotonic regression fits half-time outcomes on validation matches only. "
+        "The forecast limits are 0.01 and 0.99.",
+        f"The test table lacks season labels for {result.inferred:,} matches. "
+        "These rows use July through June. Season 2122 denotes 2021–22. "
+        "Season tables include only the dates within the test period." if reference else
+        f"July-to-June seasons replace {result.inferred:,} missing season labels.",
+        "Higher AUC is better. Ties receive half credit. Lower Brier score and lower natural-log loss are better. "
+        "Only log loss limits probabilities to [1e-15, 1 − 1e-15].",
+        f"Brackets give 95% percentile intervals from {result.repeats:,} paired bootstrap samples per group with seed {result.seed}. "
+        "Each sample draws matches with replacement at the original group size. All forecasts use the same draws. "
+        "The intervals condition on the fitted forecasts. They do not account for time dependence or multiple comparisons.",
+        "Each difference equals the model score minus the strongest baseline score for that group and metric. "
+        "Fixed intervals use the observed winner. Ties use the first listed winner. Reselected intervals use the best baseline in each sample. "
+        "An interval that includes zero gives “no difference shown”. The comparisons use unrounded values.",
+        "Valid counts exclude samples with undefined results. AUC requires both outcomes. Empty calibration bins have no mean or rate. "
+        "Each bin includes its lower boundary. The final bin includes 1. "
+        "The forecast and draw-rate intervals use the same nonempty samples.",
+    ])
+    for group in result.groups:
+        parts.extend(_group_report(group, result.repeats))
+    return "\n\n".join(parts) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--reference", action="store_true", help="Replay the bundled V4 models")
+    source.add_argument("--input", type=Path, help=(
+        "Local CSV with split (train, validation, test), match, date, league, result (0/1), "
+        "optional season, normalized market probability (market on validation and test), "
+        "and model probabilities on test rows"))
+    parser.add_argument("--models", nargs="+", help="Test probability columns for --input")
+    parser.add_argument("--repeats", type=int, default=2000)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    if args.repeats < 1 or args.seed < 0:
+        parser.error("Provide a positive replicate count and a nonnegative seed")
+    if args.reference:
+        if args.models:
+            parser.error("--reference already specifies Model A and Model B")
+        if not __package__:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        tables = load_reference()
+        models = ["Model A", "Model B"]
+    else:
+        if not args.models:
+            parser.error("--input requires --models")
+        models = args.models
+        raw = pd.read_csv(args.input, dtype={"match": str, "league": str, "season": str})
+        labels = ("train", "validation", "test")
+        if "split" not in raw or set(raw.split) != set(labels):
+            parser.error("Require exactly train, validation and test rows in split")
+        tables = [raw.loc[raw.split.eq(label)] for label in labels]
+    result = evaluate(*tables, models, repeats=args.repeats, seed=args.seed)
+    command = shlex.join(["python", "-m", "src.evaluate", *sys.argv[1:]])
+    print(report(result, command, reference=args.reference), end="")
+
+
+if __name__ == "__main__":
+    main()

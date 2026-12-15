@@ -247,3 +247,23 @@ class IntervalTests(unittest.TestCase):
                 np.testing.assert_array_equal(one[name][key], two[name][key])
         self.assertEqual(len(one["A"]["AUC"]), 101)
         self.assertNotEqual(one["A"]["Brier"].tolist(), other["A"]["Brier"].tolist())
+
+
+class ReportTests(unittest.TestCase):
+    def test_report_contains_all_metrics_calibration_and_commands(self):
+        result = ev.evaluate(*tables(), ["A", "B"], repeats=60, seed=42)
+        text = ev.report(result, "python -m src.evaluate --input sample.csv --models A B --repeats 60")
+        self.assertIn("source .venv/bin/activate && python -m src.evaluate --input sample.csv", text)
+        self.assertEqual([g.n for g in result.groups], [4, 2, 2, 2, 2])
+        for group in result.groups:
+            self.assertIn("## " + group.name, text)
+            self.assertEqual(len(group.calibration), 50)
+            self.assertEqual(len(group.comparisons), 6)
+            for name in ("A", "B", "Constant", "League", "Market"):
+                self.assertEqual(sum(n for label, _, n, _, _ in group.calibration if label == name), group.n)
+                self.assertEqual(set(group.scores[name]), {"AUC", "Brier", "Log loss"})
+        self.assertIn("0.625000", text)
+        self.assertIn("95%", text)
+        self.assertIn("no difference shown", text)
+        self.assertEqual(text.count("[0.9, 1.0]"), 25)
+        self.assertIn("unavailable", text)
