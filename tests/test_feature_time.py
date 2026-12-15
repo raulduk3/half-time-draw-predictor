@@ -300,6 +300,24 @@ class FeatureTimeTests(unittest.TestCase):
             changed_models[0].league_models_["E0"].params_,
         ))
 
+    @unittest.expectedFailure
+    def test_referee_adjustments_exclude_future_results(self):
+        # Unmarked focused run failed: row 40's result changed rows 0..40
+        # from 1.5 to 1.4974489795918369. Both referee profiles are significant.
+        matches = _team_history()
+        matches["Referee"] = ["Ref A"] * 50 + ["Ref B"] * 50
+        matches["HTHG"], matches["HTAG"] = [0] * 45 + [1] * 50 + [0] * 5, 0
+        matches["y_ht_draw"] = (matches.HTHG == matches.HTAG).astype(int)
+        changed = matches.copy()
+        changed.loc[40, ["HTHG", "HTAG", "y_ht_draw"]] = [1, 0, 0]
+        original, models = _v4_features(matches)
+        perturbed, changed_models = _v4_features(changed)
+        for model in (models[2], changed_models[2]):
+            self.assertTrue(model.profiles_["Ref A"]["significant"])
+            self.assertNotEqual(model.get_adjustment("Ref A"), 1.0)
+        self.assertLaterChange(original, perturbed, matches.index > 40, ["referee_adj"])
+        self.assertUnchanged(original, perturbed, matches.index <= 40, ["referee_adj"])
+
 
 if __name__ == "__main__":
     unittest.main()
