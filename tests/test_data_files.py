@@ -383,3 +383,94 @@ def _stored_case(name, relative):
 
 for _name, _relative in DATASETS.items():
     globals()[f"TestStored{_name}"] = _stored_case(_name, _relative)
+
+
+def _require_files(*paths):
+    missing = [str(path) for path in paths if not (ROOT / path).is_file()]
+    if missing:
+        raise unittest.SkipTest("Missing local input: " + ", ".join(missing))
+
+
+def _read_json(path):
+    _require_files(path)
+    return json.loads((ROOT / path).read_text())
+
+
+def _evidence(**values):
+    if os.environ.get("TRUTH_COUNTS") == "1":
+        print(json.dumps(values, default=str, sort_keys=True))
+
+
+class ReportedMetadata(unittest.TestCase):
+    def setUp(self):
+        self.summary = _read_json("models/v4/v4_metrics.json")["training_summary"]
+
+    # The metrics report 2018-08-19 on both sides.
+    @unittest.expectedFailure
+    def test_reported_train_validation_dates_are_disjoint(self):
+        self.assertLess(self.summary["train_period"].split()[-1], self.summary["val_period"].split()[0])
+
+
+class ReferenceReplay(unittest.TestCase):
+    """Replay saved artifacts. Never fit a model or persist the reconstructed history."""
+
+    @classmethod
+    def setUpClass(cls):
+        from src import merge_understat_xg
+        from src.predict_v4 import V4Predictor
+
+        cls.report = _read_json("models/v4/v4_metrics.json")
+        cls.summary = cls.report["training_summary"]
+        paths = _read_json("models/v4/v4_paths.json")
+        _require_files(*(path for key, path in paths.items() if key != "model_b_best"),
+                       DATASETS["Bundled"], "data/xg/understat_all_xg.csv")
+        # Capture the real merger's output in memory, including its date tolerance.
+        with redirect_stdout(io.StringIO()), patch.object(pd.DataFrame, "to_parquet", autospec=True) as save:
+            merge_understat_xg.main()
+            save.assert_called_once()
+            history = save.call_args.args[0]
+        # An explicit path prevents substitution of the refreshed team models.
+        with patch.object(pd, "read_parquet", return_value=history):
+            p = V4Predictor.load(mega_path=DATASETS["Bundled"])
+        cutoff = pd.Timestamp(cls.summary["test_period"].split()[-1])
+        rows = steps.clean_training_rows(history, cutoff)
+        with redirect_stdout(io.StringIO()):
+            steps.engineer_market_features(rows)
+        train, val, test = steps.split_rows(rows)
+        cls.predictor = p
+        cls.n_total = len(rows)
+        cls.rate = rows.y_ht_draw.mean()
+        cls.train_y = train.y_ht_draw.to_numpy(float)
+        cls.test_y = test.y_ht_draw.to_numpy(float)
+        cls.partitions = {}
+        for label, frame in [("train", train), ("val", val), ("test", test)]:
+            start, end = frame.Date.min(), frame.Date.max()
+            cls.partitions[label] = dict(n=len(frame), period=f"{start.date()} → {end.date()}",
+                                         first_day=int(frame.Date.eq(start).sum()),
+                                         last_day=int(frame.Date.eq(end).sum()), rate=frame.y_ht_draw.mean())
+        cls.test_rows = steps.add_model_b_extra(test, p.dc, p.elo, p.ref_model)
+        cls.a = p.scaler_a.transform(steps.build_X(cls.test_rows, p.feat_a, p.medians_a))
+        cls.b = steps.build_X(cls.test_rows, p.feat_b, p.medians_b)
+
+
+    def prediction_inputs(self):
+        p = self.predictor
+        matches = self.test_rows
+        positions = np.flatnonzero((matches.Date == "2024-08-18") & (matches.league == "E0")
+                                   & (matches.HomeTeam == "Chelsea") & (matches.AwayTeam == "Man City"))
+        self.assertEqual(len(positions), 1)
+        pos = positions[0]
+        row = matches.iloc[pos]
+        with patch.object(p.lr_a, "predict_proba", wraps=p.lr_a.predict_proba) as lr, \
+             patch.object(p.xgb_b, "predict", wraps=p.xgb_b.predict) as xgb:
+            p.predict(row.HomeTeam, row.AwayTeam, row.B365H, row.B365D, row.B365A, row.league,
+                      row.Referee if pd.notna(row.Referee) else None, row.Date)
+        matrix = xgb.call_args.args[0]
+        self.assertEqual(matrix.feature_names, p.feat_b)
+        return pos, lr.call_args.args[0][0], matrix.get_data().toarray()[0]
+
+    def compare_features(self, names, training, prediction):
+        mismatch = {name: [float(a), float(b)] for name, a, b in zip(names, training, prediction, strict=True)
+                    if not np.isclose(a, b, atol=1e-7, rtol=1e-6)}
+        _evidence(match="Chelsea v Man City, E0, 2024-08-18", compared=len(names), differences=mismatch)
+        self.assertFalse(mismatch, f"Training and prediction inputs differ: {mismatch}")
