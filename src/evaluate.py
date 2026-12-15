@@ -136,3 +136,12 @@ def calibration(p, negative, positive):
 
     n = by_bin(counts)
     return n, _ratio(by_bin(counts * p), n), _ratio(by_bin(positive), n)
+
+
+def seasons(test):
+    start = test.date.dt.year - (test.date.dt.month < 7).astype(int)
+    inferred = start.map(lambda year: f"{year % 100:02d}{(year + 1) % 100:02d}")
+    if "season" not in test:
+        return inferred
+    supplied = test.season.astype("string").str.strip()
+    return supplied.mask(supplied.isna() | supplied.eq(""), inferred)

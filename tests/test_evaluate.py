@@ -135,3 +135,12 @@ class MetricTests(unittest.TestCase):
         np.testing.assert_allclose(observed[0, [0, 1, 3, 9]], [.5, 1, 0, 2/3])
         self.assertTrue(np.isnan(mean[count == 0]).all())
         self.assertTrue(np.isnan(observed[count == 0]).all())
+
+
+class GroupTests(unittest.TestCase):
+    def test_season_labels_preserve_supplied_values_and_fill_gaps(self):
+        test = tables()[2]
+        test["season"] = ["custom", None, "", "2223"]
+        self.assertEqual(ev.seasons(test).tolist(), ["custom", "2122", "2223", "2223"])
+        self.assertEqual(ev.seasons(test.drop(columns="season")).tolist(),
+                         ["2122", "2122", "2223", "2223"])
