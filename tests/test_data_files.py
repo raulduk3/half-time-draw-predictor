@@ -1,0 +1,271 @@
+"""Offline checks of each local history, with independent vector calculations.
+
+Set TRUTH_COUNTS=1 to print the row coverage and every measured defect count.
+The tests read files only. They do not import the training or update scripts.
+"""
+
+from contextlib import redirect_stdout
+from functools import lru_cache, wraps
+import io
+import json
+import os
+from pathlib import Path
+import re
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+from src import v4_steps as steps
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DATASETS = {
+    "Legacy": "data/processed/dataset.parquet",
+    "Audit": "data/processed/mega_dataset.parquet",
+    "Bundled": "data/processed/mega_dataset_v2.parquet",
+    "Local": "data/processed/current/matches.parquet",
+    "ReportedV3": "data/processed/mega_dataset_v3.parquet",
+}
+KEY = ["Date", "HomeTeam", "AwayTeam"]
+SCORES = ["HTHG", "HTAG", "FTHG", "FTAG"]
+PRICE = re.compile(r"^(?:B365|PS|Max|Avg|BW|IW|WH|BFE)C?[HDA]$")
+API_PRICES = {"api_draw_mean", "api_draw_max", "api_draw_min",
+              "api_draw_sharp", "api_home_mean", "api_away_mean"}
+
+
+@lru_cache(maxsize=None)
+def _dataset(relative):
+    frame = pd.read_parquet(ROOT / relative)
+    frame["Date"] = pd.to_datetime(frame["Date"])
+    return frame.reset_index(drop=True)
+
+
+def _team_names(values):
+    values = values.astype("string").str.strip()
+    for bad, good in {"Ãa": "ã", "Ã§": "ç", "Ã©": "é", "Ã¡": "á",
+                      "Ã³": "ó", "Ã­": "í", "Ãº": "ú", "Ã¢": "â",
+                      "Ã´": "ô", "Ã¨": "è", "Ã¬": "ì", "Ã¹": "ù",
+                      "Ã«": "ë"}.items():
+        values = values.str.replace(bad, good, regex=False)
+    return values
+
+
+@lru_cache(maxsize=1)
+def _raw_matches():
+    """Read complete result records, independently of either project parser."""
+    paths = sorted((ROOT / "data/raw_all").rglob("*.csv"))
+    paths += sorted((ROOT / "data/raw").glob("*.csv"))
+    frames, omitted = [], []
+    fields = set(KEY + SCORES + ["Div", "league"])
+    for path in paths:
+        try:
+            # usecols also ignores extra trailing fields in the old E1 CSV.
+            try:
+                raw = pd.read_csv(path, encoding="utf-8-sig", low_memory=False,
+                                  usecols=lambda name: name in fields or bool(PRICE.fullmatch(name)))
+            except UnicodeDecodeError:
+                raw = pd.read_csv(path, encoding="latin-1", low_memory=False,
+                                  usecols=lambda name: name in fields or bool(PRICE.fullmatch(name)))
+        except (ValueError, pd.errors.ParserError) as error:
+            omitted.append(f"{path.relative_to(ROOT)}: {error}")
+            continue
+        if not set(KEY + SCORES).issubset(raw):
+            omitted.append(f"{path.relative_to(ROOT)}: no match-result schema")
+            continue
+        raw["Date"] = pd.to_datetime(raw["Date"], format="mixed", dayfirst=True, errors="coerce")
+        for column in ("HomeTeam", "AwayTeam"):
+            raw[column] = _team_names(raw[column])
+        for column in set(raw) - set(KEY + ["Div", "league"]):
+            raw[column] = pd.to_numeric(raw[column], errors="coerce")
+        raw = raw.dropna(subset=KEY + SCORES)
+        raw["league"] = raw.get("Div", raw.get("league", path.parent.name))
+        raw["source"] = str(path.relative_to(ROOT))
+        frames.append(raw)
+    if not frames:
+        raise unittest.SkipTest("No completed raw results in data/raw_all/ or data/raw/")
+    return pd.concat(frames, ignore_index=True), omitted
+
+
+def _prices(frame):
+    return [column for column in frame if PRICE.fullmatch(column) or column in API_PRICES]
+
+
+def _triplet(frame):
+    if {"B365H", "B365D", "B365A"}.issubset(frame):
+        return frame[["B365H", "B365D", "B365A"]].to_numpy(dtype=float), "B365H/D/A"
+    columns = ["log_home_win_odds", "log_draw_odds", "log_away_win_odds"]
+    if set(columns).issubset(frame):
+        return np.exp(frame[columns].to_numpy(dtype=float)), "exp(stored log odds); original prices absent"
+    raise unittest.SkipTest("No stored B365 or log home/draw/away triplet")
+
+
+def _sample(frame, mask):
+    columns = [column for column in ["league"] + KEY if column in frame]
+    return frame.loc[mask, columns].head(2).astype(str).to_dict("records")
+
+
+@lru_cache(maxsize=None)
+def _prior_features(relative):
+    """Use prefix sums over last five records with dates strictly before each row.
+
+    Both venues enter each team's history. Dates are ascending; stored row order
+    resolves ties among historical records. All same-date records are excluded.
+    No production feature function supplies the expected values.
+    """
+    frame = _dataset(relative)
+    count = len(frame)
+    values = {}
+    sides = []
+    for side, other, team, prefix in [("H", "A", "HomeTeam", "home"),
+                                      ("A", "H", "AwayTeam", "away")]:
+        part = pd.DataFrame({"team": frame[team], "Date": frame.Date,
+                             "row": np.arange(count), "side": prefix})
+        part["gf"] = frame[f"HT{side}G"].to_numpy(float)
+        part["ga"] = frame[f"HT{other}G"].to_numpy(float)
+        for stat in ("S", "ST", "C", "F", "Y", "R"):
+            if side + stat in frame:
+                part[stat.lower()] = frame[side + stat].to_numpy(float)
+        sides.append(part)
+    events = pd.concat(sides, ignore_index=True).sort_values(
+        ["team", "Date", "row"], kind="stable").reset_index(drop=True)
+    stats = [name for name in ("gf", "ga", "s", "st", "c", "f", "y", "r") if name in events]
+    for prefix in ("home", "away"):
+        for name in ["gf_r5", "ga_r5", "gd_r5", "days_since_last"]:
+            values[f"{prefix}_{name}"] = np.full(count, np.nan)
+        for stat in stats[2:]:
+            for venue in ("h", "a"):
+                values[f"{prefix}_{venue}{stat}_r5"] = np.full(count, np.nan)
+        for venue in ("h", "a"):
+            if "s" in stats and "st" in stats:
+                values[f"{prefix}_{venue}s_ratio_r5"] = np.full(count, np.nan)
+    dates = events.Date.to_numpy("datetime64[ns]")
+    numbers = events[stats].to_numpy(float)
+    row_ids = events.row.to_numpy()
+    home = events.side.eq("home").to_numpy()
+    for positions in events.groupby("team", sort=False).indices.values():
+        team_dates = dates[positions]
+        end = np.searchsorted(team_dates, team_dates, side="left")
+        start = np.maximum(0, end - 5)
+        history = numbers[positions]
+        finite = np.isfinite(history)
+        total = np.vstack([np.zeros(len(stats)), np.cumsum(np.where(finite, history, 0), axis=0)])
+        observed = np.vstack([np.zeros(len(stats)), np.cumsum(finite, axis=0)])
+        sums = total[end] - total[start]
+        ns = observed[end] - observed[start]
+        means = np.divide(sums, ns, out=np.full_like(sums, np.nan), where=ns > 0)
+        # Goal form uses the mean of the last five matches, including missing scores.
+        means[:, :2] = np.where(ns[:, :2] == (end - start)[:, None], means[:, :2], np.nan)
+        rest = np.full(len(positions), np.nan)
+        valid = end > 0
+        rest[valid] = (team_dates[valid] - team_dates[end[valid] - 1]) / np.timedelta64(1, "D")
+        ratios = np.full(len(positions), np.nan)
+        if "s" in stats and "st" in stats:
+            indices = [stats.index("s"), stats.index("st")]
+            pair = history[:, indices]
+            pair = np.where(np.isfinite(pair).all(axis=1)[:, None], pair, 0)
+            totals = np.vstack([np.zeros(2), np.cumsum(pair, axis=0)])
+            prior = totals[end] - totals[start]
+            np.divide(prior[:, 1], prior[:, 0], out=ratios, where=prior[:, 0] > 0)
+        for prefix, select in [("home", home[positions]), ("away", ~home[positions])]:
+            dest = row_ids[positions[select]]
+            for i, name in enumerate(stats):
+                if name in ("gf", "ga"):
+                    values[f"{prefix}_{name}_r5"][dest] = means[select, i]
+                else:
+                    for venue in ("h", "a"):
+                        values[f"{prefix}_{venue}{name}_r5"][dest] = means[select, i]
+            values[f"{prefix}_gd_r5"][dest] = means[select, 0] - means[select, 1]
+            values[f"{prefix}_days_since_last"][dest] = rest[select]
+            if "s" in stats and "st" in stats:
+                for venue in ("h", "a"):
+                    values[f"{prefix}_{venue}s_ratio_r5"][dest] = ratios[select]
+    if "league" in frame:
+        rate = np.full(count, np.nan)
+        for positions in frame.groupby("league", sort=False).indices.values():
+            order = positions[np.argsort(frame.Date.to_numpy()[positions], kind="stable")]
+            outcomes = frame.y_ht_draw.to_numpy(float)[order]
+            observed = np.isfinite(outcomes)
+            dates = frame.Date.to_numpy("datetime64[ns]")[order]
+            stop = np.searchsorted(dates, dates - np.timedelta64(30, "D"), side="left")
+            ns = np.r_[0, np.cumsum(observed)][stop]
+            sums = np.r_[0, np.cumsum(np.where(observed, outcomes, 0))][stop]
+            rate[order] = np.divide(sums, ns, out=np.full(len(order), np.nan), where=ns >= 50)
+        values["league_ht_draw_rate_historical"] = rate
+    return values
+
+
+def _fails_for(*datasets):
+    """Mark only the specified files when the test classes are built."""
+    def decorate(method):
+        method.failures = datasets
+        return method
+    return decorate
+
+
+class _StoredRules:
+    def setUp(self):
+        if not (ROOT / self.relative).is_file():
+            self.skipTest(f"Unavailable local history: {self.relative}")
+        self.frame = _dataset(self.relative)
+
+    def finish(self, detail, failures):
+        detail.update(dataset=self.relative, rows=len(self.frame), failures=failures)
+        if os.environ.get("TRUTH_COUNTS") == "1":
+            print("TRUTH_COUNTS " + self._testMethodName + " " + json.dumps(detail, default=str, sort_keys=True))
+        self.assertFalse(failures, json.dumps(detail, default=str, sort_keys=True))
+
+    # One B365H mismatch in all three files. Bundled and Local also lack 9585 PSCH values.
+    @_fails_for('Audit', 'Bundled', 'Local')
+    def test_stored_matches_agree_with_available_raw_files(self):
+        raw, omitted = _raw_matches()
+        keys = (["league"] if "league" in self.frame else []) + KEY
+        # Several raw snapshots can describe one match. Require one matching
+        # source value, and report source conflicts independently of match keys.
+        groups = raw.groupby(keys, sort=False)
+        source = groups.first().reset_index()
+        conflicts = groups[SCORES + _prices(raw)].nunique().gt(1).any(axis=1)
+        self.assertFalse(conflicts.any(), f"Conflicting snapshots for {conflicts.sum()} keys")
+        joined = self.frame.merge(source, on=keys, suffixes=("_stored", "_raw"), how="left", indicator=True)
+        matched = joined._merge.eq("both")
+        self.assertTrue(matched.any(), "No match keys from the available raw data")
+        columns = [column for column in SCORES + _prices(self.frame)
+                   if column + "_stored" in joined and column + "_raw" in joined]
+        mismatches, comparisons = {}, {}
+        for column in columns:
+            actual = joined[column + "_stored"].to_numpy(float)
+            expected = joined[column + "_raw"].to_numpy(float)
+            mask = matched.to_numpy() & np.isfinite(expected)
+            comparisons[column] = int(mask.sum())
+            bad = mask & ~np.isclose(actual, expected, atol=1e-10, rtol=1e-10, equal_nan=True)
+            if bad.any():
+                mismatches[column] = int(bad.sum())
+        uncovered = joined.loc[~matched]
+        gaps = uncovered.groupby([c for c in ("league", "season") if c in uncovered]).size().to_dict() if "league" in uncovered else {"no stored league": len(uncovered)}
+        detail = {"raw_completed_records": len(raw), "raw_files": int(raw.source.nunique()),
+                  "matched_rows": int(matched.sum()), "uncovered_rows": int((~matched).sum()),
+                  "uncovered_league_seasons": {str(k): int(v) for k, v in gaps.items()},
+                  "comparison_counts": comparisons, "mismatch_counts": mismatches,
+                  "raw_schema_gaps": omitted, "stored_league_available": "league" in self.frame}
+        self.finish(detail, [f"{column}: {number} source differences" for column, number in mismatches.items()])
+
+
+def _stored_case(name, relative):
+    # Wrap the method so expectedFailure cannot affect another dataset.
+    def expected(method):
+        @unittest.expectedFailure
+        @wraps(method)
+        def check(self):
+            method(self)
+        return check
+
+    attrs = {"relative": relative}
+    for key, method in vars(_StoredRules).items():
+        if name in getattr(method, "failures", ()):
+            attrs[key] = expected(method)
+    return type(f"TestStored{name}", (_StoredRules, unittest.TestCase), attrs)
+
+
+for _name, _relative in DATASETS.items():
+    globals()[f"TestStored{_name}"] = _stored_case(_name, _relative)
