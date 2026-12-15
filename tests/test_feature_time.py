@@ -163,6 +163,26 @@ class FeatureTimeTests(unittest.TestCase):
         perturbed = _quiet(compute_rolling_xg_features, changed)
         self.assertUnchanged(original, perturbed, matches.Date <= matches.loc[5, "Date"], XG_ROLLING_FEATURES)
 
+    def test_understat_merge_excludes_current_and_later_results(self):
+        from src import merge_understat_xg
+
+        def merged(frame):
+            xg = frame.rename(columns={"Date": "date", "HomeTeam": "home_team", "AwayTeam": "away_team"})
+            with patch.object(pd, "read_csv", return_value=xg.copy()), \
+                 patch.object(pd, "read_parquet", return_value=frame.copy()), \
+                 patch.object(pd.DataFrame, "to_parquet", autospec=True) as output:
+                _quiet(merge_understat_xg.main)
+                output.assert_called_once()
+                return output.call_args.args[0]
+
+        matches = _short_history(same_day=False)
+        changed = matches.copy()
+        changed.loc[5, ["home_xg", "away_xg", "FTHG", "FTAG"]] = [10, 20, 15, 25]
+        original, perturbed = merged(matches), merged(changed)
+        columns = [name for name in XG_ROLLING_FEATURES if "1h" not in name]
+        self.assertUnchanged(original, perturbed, matches.index <= 5, columns)
+        self.assertLaterChange(original, perturbed, matches.index > 5, columns)
+
     def test_match_history_uses_only_prior_team_results(self):
         matches = _short_history()
         changed = matches.copy()
