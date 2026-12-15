@@ -225,3 +225,11 @@ def differences(scores, model, metric):
     fixed = scores[winners[0]][metric]
     reselected = _best([scores[name][metric] for name in BASELINES], metric)
     return interval(model_scores - fixed), interval(model_scores - reselected)
+
+
+def verdict(estimate, metric):
+    if not estimate.valid:
+        return "unavailable"
+    if estimate.low <= 0 <= estimate.high:
+        return "no difference shown"
+    return "better" if (estimate.low > 0) == (metric == "AUC") else "worse"

@@ -225,3 +225,14 @@ class IntervalTests(unittest.TestCase):
         # Paired differences +.02 and -.06, versus +.02 and +.02 after reselection.
         np.testing.assert_allclose([fixed.value, fixed.low, fixed.high], [-.01, -.058, .018])
         np.testing.assert_allclose([reselected.value, reselected.low, reselected.high], [-.01, .02, .02])
+
+    def test_difference_labels_include_zero_and_respect_metric_direction(self):
+        for low, high in [(-.1, .1), (0, .1), (-.1, 0), (0, 0)]:
+            self.assertEqual(ev.verdict(ev.Estimate(0, low, high, 20), "AUC"), "no difference shown")
+        higher = ev.Estimate(.1, .00000001, .2, 20)
+        lower = ev.Estimate(-.1, -.2, -.03, 20)
+        self.assertEqual(ev.verdict(higher, "AUC"), "better")
+        self.assertEqual(ev.verdict(higher, "Brier"), "worse")
+        self.assertEqual(ev.verdict(lower, "Log loss"), "better")
+        self.assertEqual(ev.verdict(lower, "AUC"), "worse")
+        self.assertEqual(ev.verdict(ev.Estimate(.1, np.nan, np.nan, 0), "AUC"), "unavailable")
