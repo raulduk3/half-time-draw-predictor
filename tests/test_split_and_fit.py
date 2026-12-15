@@ -173,3 +173,11 @@ class FitTests(unittest.TestCase):
             winner, selected, _ = steps.select_model_b(.6, .7, self.t, self.v, test, 1 - test)
             self.assertEqual(winner, "XGBoost")
             np.testing.assert_array_equal(selected, self.v)
+
+    def test_calibrators_use_validation_only(self):
+        self.assertEqual(script_calls("steps.calibrate"),
+                         [("pa_va", "y_val", "pa_te"), ("pb_b_va", "y_val", "pb_b_te")])
+        for test in [self.test, -self.test]:
+            model, _ = steps.calibrate(self.val[:, 0], self.v, test[:, 0])
+            np.testing.assert_array_equal(model.X_thresholds_, [14, 15, 16])
+            np.testing.assert_array_equal(model.y_thresholds_, [0, .5, .5])
