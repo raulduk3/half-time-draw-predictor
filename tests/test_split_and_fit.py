@@ -55,6 +55,14 @@ class PartitionTests(unittest.TestCase):
         changed.loc[self.test.index, "log_ps_draw"] = 9.
         self.assertEqual(selected(self.rows), selected(changed))
 
+    # Model B admitted api_draw_mean, api_draw_sharp and n_bookmakers.
+    @unittest.expectedFailure
+    def test_model_b_excludes_market_and_outcome_columns(self):
+        frame = self.rows.assign(HTHG=1, HTAG=1, FTHG=2, FTAG=3, HS=2, PSH=3.,
+                                 B365D=2., AvgD=4., PSCD=3., odds_spread_draw=.3,
+                                 api_draw_mean=3., api_draw_sharp=3., n_bookmakers=4)
+        self.assertEqual(steps.select_model_b_features(frame), ["home_gf_r5"])
+
 
 class FitTests(unittest.TestCase):
     def setUp(self):
