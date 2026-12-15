@@ -29,7 +29,8 @@ TEAM_MAP = {
     'AC Milan': 'Milan', 'Parma Calcio 1913': 'Parma', 'SPAL 2013': 'Spal',
 }
 
-def main():
+def reconstruct_history():
+    """Return the merged frame without a parquet write."""
     xg = pd.read_csv('data/xg/understat_all_xg.csv')
     mega = pd.read_parquet('data/processed/mega_dataset_v2.parquet')
     
@@ -112,6 +113,11 @@ def main():
         n = merged[col].notna().sum()
         print(f'  {col}: {n:,} non-null ({n/len(merged)*100:.1f}%)')
     
+    return merged
+
+
+def main():
+    merged = reconstruct_history()
     out = Path('data/processed/mega_dataset_v3.parquet')
     merged.to_parquet(out, index=False)
     print(f'\nSaved {out}: {len(merged):,} rows × {len(merged.columns)} cols')
