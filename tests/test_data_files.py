@@ -542,6 +542,16 @@ class ReferenceReplay(unittest.TestCase):
         pos, _, b = self.prediction_inputs(predictor)
         self.compare_features(predictor.feat_b, self.b[pos], b)
 
+    # The local refresh also changed dc_draw_prob and elo_draw_prob (ten differences).
+    @unittest.expectedFailure
+    def test_model_b_default_history_matches_training_features(self):
+        from src.predict_v4 import V4Predictor
+
+        _require_files(DATASETS["Local"])
+        predictor = V4Predictor.load()
+        pos, _, b = self.prediction_inputs(predictor)
+        self.compare_features(predictor.feat_b, self.b[pos], b)
+
     def test_reported_auc_and_brier_can_be_reproduced(self):
         p = self.predictor
         y = self.test_y
