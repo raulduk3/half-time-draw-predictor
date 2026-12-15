@@ -477,6 +477,8 @@ class ReferenceReplay(unittest.TestCase):
         cls.predictor = p
         cls.n_total = len(rows)
         cls.rate = rows.y_ht_draw.mean()
+        cls.reference_train = train
+        cls.reference_validation = val
         cls.train_y = train.y_ht_draw.to_numpy(float)
         cls.test_y = test.y_ht_draw.to_numpy(float)
         cls.partitions = {}
@@ -614,3 +616,30 @@ class ReferenceReplay(unittest.TestCase):
         for score in reference.values():
             self.assertLess(score, brier)
         self.assertLess(brier, self.report["market_baseline"]["test_brier"])
+
+    def test_evaluation_replays_reference_matches_and_scores(self):
+        from src import evaluate as ev
+
+        models = ["Model A", "Model B"]
+        tables = ev.reference_tables(self.reference_train, self.reference_validation,
+                                     self.test_rows, self.predictor)
+        data = ev.prepare(*tables, models)
+        frame, fallback = ev.forecasts(data)
+        expected = [f"{row.Date.date()}|{row.league}|{row.HomeTeam}|{row.AwayTeam}"
+                    for row in self.test_rows.itertuples()]
+        self.assertEqual(frame.match.tolist(), expected)
+        np.testing.assert_array_equal(frame.result, self.test_y)
+        self.assertEqual(fallback, 0)
+        self.assertEqual(len(frame), self.summary["n_test"])
+        self.assertEqual(data.overlaps, {"train/validation": "2018-08-19", "validation/test": "2022-04-30"})
+        self.assertEqual(ev.seasons(frame).value_counts().to_dict(),
+                         {"2122": 551, "2223": 7798, "2324": 7797, "2425": 7678, "2526": 5250})
+        np.testing.assert_allclose(frame.market, steps.normalized_draw_prob(self.test_rows))
+        scores = ev.bootstrap(frame, [*ev.BASELINES, *models], 5, np.random.default_rng(42))
+        for name in scores:
+            self.assertEqual(scores[name]["count"][0].sum(), len(expected))
+        for model, key in zip(models, ["model_a", "model_b"]):
+            reference = self.report[key]
+            self.assertAlmostEqual(scores[model]["AUC"][0], reference["test_auc_calibrated"], places=12)
+            # The evaluator accumulates in float64, while V4 used float32 for Model B.
+            self.assertAlmostEqual(scores[model]["Brier"][0], reference["test_brier_calibrated"], delta=1e-7)

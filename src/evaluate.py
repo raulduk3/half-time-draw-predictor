@@ -247,3 +247,60 @@ def bootstrap(frame, names, repeats, rng):
             yield rng.integers(0, n, size=(min(batch_size, repeats - start), n))
 
     return score_samples(frame, names, batches())
+
+
+def reference_tables(train, validation, test, predictor):
+    """Use the saved V4 feature order and calibrators on reconstructed test rows."""
+    from src import v4_steps as steps
+
+    def table(rows):
+        keys = rows[["league", "HomeTeam", "AwayTeam"]].astype(str)
+        match = rows.Date.dt.strftime("%Y-%m-%d") + "|" + keys.league + "|" + keys.HomeTeam + "|" + keys.AwayTeam
+        return pd.DataFrame({"match": match, "date": rows.Date, "league": rows.league,
+                             "season": rows.season, "result": rows.y_ht_draw,
+                             "market": market_probability(rows)})
+
+    p = predictor
+    a = p.scaler_a.transform(steps.build_X(test, p.feat_a, p.medians_a))
+    b = steps.build_X(test, p.feat_b, p.medians_b)
+    if p.best_b != "XGBoost" or p.xgb_b is None:
+        raise ValueError("Expected the saved V4 XGBoost reference")
+    raw_b = p.xgb_b.predict(steps.xgb.DMatrix(b, feature_names=p.feat_b))
+    scored = table(test)
+    scored["Model A"] = np.clip(p.iso_a.predict(p.lr_a.predict_proba(a)[:, 1]), .01, .99)
+    scored["Model B"] = np.clip(p.iso_b.predict(raw_b), .01, .99)
+    return table(train), table(validation), scored
+
+
+def load_reference():
+    import json
+    from contextlib import redirect_stdout
+
+    from src import v4_steps as steps
+    from src.history import BUNDLED
+    from src.merge_understat_xg import reconstruct_history
+    from src.predict_v4 import V4Predictor
+
+    report = json.loads(Path("models/v4/v4_metrics.json").read_text())
+    summary = report["training_summary"]
+    cutoff = pd.Timestamp(summary["test_period"].split()[-1])
+    # Explicit history selects the bundled team models, even after a local refresh.
+    p = V4Predictor.load(mega_path=str(BUNDLED))
+    if any(model is None for model in (p.dc, p.elo, p.ref_model)):
+        raise ValueError("Missing a saved V4 team or referee model")
+    with redirect_stdout(sys.stderr):
+        rows = steps.clean_training_rows(reconstruct_history(), cutoff)
+        train, val, test = steps.split_rows(steps.engineer_market_features(rows))
+        for label, part in [("train", train), ("val", val), ("test", test)]:
+            period = f"{part.Date.min().date()} → {part.Date.max().date()}"
+            if len(part) != summary["n_" + label] or period != summary[label + "_period"]:
+                raise ValueError(f"Reference {label} period or size changed")
+        test = steps.add_model_b_extra(test, p.dc, p.elo, p.ref_model)
+    tables = reference_tables(train, val, test, p)
+    scored = tables[-1]
+    for model in ["Model A", "Model B"]:
+        metrics = report[model.lower().replace(" ", "_")]
+        expected = [metrics["test_auc_calibrated"], metrics["test_brier_calibrated"]]
+        if not np.allclose(steps.scores(scored.result, scored[model]), expected, atol=1e-7, rtol=0):
+            raise ValueError(f"{model} failed the reference replay")
+    return tables
