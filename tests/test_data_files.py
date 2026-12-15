@@ -539,3 +539,21 @@ class ReferenceReplay(unittest.TestCase):
             expected = [self.report[name]["test_" + metric + suffix] for metric in ("auc", "brier")]
             np.testing.assert_allclose(pair, expected, rtol=0, atol=1e-12, err_msg=name)
         self.assertAlmostEqual(edge, self.report["inverted_edge"]["mean"], places=12)
+
+    def test_constant_comparison_uses_identical_test_matches(self):
+        y = self.test_y
+        prices, _ = _triplet(self.test_rows)
+        self.assertTrue(np.isfinite(prices).all() and (prices > 1).all())
+        train_rate = self.train_y.mean()
+        constant = steps.constant_forecast(self.train_y, y)
+        auc, brier = steps.scores(y, constant)
+        reference = {model: self.report[model]["test_brier_calibrated"] for model in ("model_a", "model_b")}
+        _evidence(train_rate=train_rate, test_rate=y.mean(), auc=auc, train_constant_test_brier=brier,
+                  full_constant_full_brier=self.rate * (1 - self.rate),
+                  full_constant_test_brier=np.mean((y - self.rate)**2),
+                  brier_reduction={name: brier - score for name, score in reference.items()})
+        self.assertEqual(auc, .5)
+        self.assertAlmostEqual(brier, y.mean() * (1 - train_rate)**2 + (1 - y.mean()) * train_rate**2)
+        for score in reference.values():
+            self.assertLess(score, brier)
+        self.assertLess(brier, self.report["market_baseline"]["test_brier"])
