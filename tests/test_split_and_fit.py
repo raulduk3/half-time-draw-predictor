@@ -76,6 +76,16 @@ class PartitionTests(unittest.TestCase):
             self.assertEqual(b, {"home_gf_r5": 24., "away_xg_r5": 0.})
             np.testing.assert_array_equal(steps.build_X(train.iloc[:1], list(b), b), [[24., 0.]])
 
+    def test_scaler_uses_training_rows_only(self):
+        self.assertEqual(script_calls("steps.scale_market"), [("Xa_tr", "Xa_va", "Xa_te")])
+        for extreme in (-1e6, 1e6):
+            scaler, train, val, test = steps.scale_market([[1.], [5.]], [[extreme]], [[-extreme]])
+            np.testing.assert_array_equal(scaler.mean_, [3.])
+            np.testing.assert_array_equal(scaler.scale_, [2.])
+            np.testing.assert_array_equal(train, [[-1.], [1.]])
+            self.assertEqual(val.item(), (extreme - 3) / 2)
+            self.assertEqual(test.item(), (-extreme - 3) / 2)
+
 
 class FitTests(unittest.TestCase):
     def setUp(self):
