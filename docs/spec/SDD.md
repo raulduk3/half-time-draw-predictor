@@ -148,3 +148,28 @@ Example, not part of the specification:
 
 - `transform_odds` and `engineer_market_features` give the logarithm of each recorded price and the spread of the draw prices of the bookmakers.
 - They change no recorded price, and the spread ignores a bookmaker with no price.
+
+## 5. Data truth
+
+#### SDD-5.1 The target and the score proxies
+<!-- id: SDD-5.1 | implements: SRS-DA-02, SRS-DA-03, SRS-DA-04 | code: src/features.py, src/update_data.py, src/referee_model.py, src/v4_steps.py, src/elo.py, src/dixon_coles.py | tests: tests/test_target.py -->
+
+- `create_target` gives the target from the two half-time goals; the update, the referee reader and the referee model give the same target for the same scores.
+- `_read_results` of the update and `RefereeModel.fit` leave out a row with no half-time goal.
+- `clean_training_rows` leaves out each row that is marked as a row with a full-time score only.
+- For a league with full-time scores only, the rating system updates the ratings and stores no training estimate, and the team goal model scales the goals with its half-time factor.
+
+#### SDD-5.2 Features in time
+<!-- id: SDD-5.2 | implements: SRS-DA-05, SRS-DA-06, SRS-DA-07 | code: src/features.py, src/build_mega_dataset.py, src/history.py, src/merge_understat_xg.py, src/elo.py | tests: tests/test_feature_time.py -->
+
+- `compute_rolling_form`, `add_rest_days` and `compute_rolling_stats` take for each match only the earlier rows of each team.
+- `compute_rolling_xg_features` and `reconstruct_history` use the expected goals of earlier dates only.
+- `MatchHistory.league_features` and `compute_league_draw_rates` give the rate of a league from the results that are more than 30 days before the match, and no rate before 50 results.
+- `EloRatingSystem` gives each match the ratings from before it and then updates them.
+
+#### SDD-5.3 Stored histories and the replay of the saved models
+<!-- id: SDD-5.3 | implements: SRS-DA-08, SRS-DA-09 | code: src/history.py, src/predict_v4.py, src/v4_steps.py, models/v4/v4_metrics.json | tests: tests/test_data_files.py -->
+
+- One test class for each stored history file applies the same rules to the file; a rule that a file breaks is marked for that file only.
+- The replay builds the three partitions again from the supplied history with `split_rows`, makes the inputs with `build_X` and the saved medians and scale, and scores the saved models with `scores`.
+- It compares the numbers of rows, the periods, the feature lists and each score with the saved metrics file.

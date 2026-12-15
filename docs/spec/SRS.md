@@ -265,3 +265,53 @@ No system requirements yet. The first changes that the owner accepts add them he
 
 - Behavior: the recorded prices stay unchanged. The spread uses each bookmaker that has a draw price and ignores a missing price.
 - Verified by: a test that compares each feature with hand values and compares the table before and after.
+
+## DA. Data truth
+<!-- section: SRS-DA | sys: SYS-DA-01 -->
+
+**DA-02.** The target of a match MUST be 1 when its two half-time scores are equal and 0 when they differ.
+<!-- id: SRS-DA-02 | sdd: SDD-5.1 -->
+
+- Behavior: the full-time score does not change the target. Each of the four code paths that make a target gives the same value for the same scores.
+- Verified by: a test that changes the full-time scores; a test that compares the four paths.
+
+**DA-03.** The reader of the season results and the fit of the referee values MUST leave out each match with an incomplete half-time score.
+<!-- id: SRS-DA-03 | sdd: SDD-5.1 -->
+
+- Verified by: a test of the reader and a test of the referee fit, each with complete and incomplete rows.
+
+**DA-04.** The training rows MUST hold no match that has only a full-time score.
+<!-- id: SRS-DA-04 | sdd: SDD-5.1 -->
+
+- Behavior: the records of two leagues have only full-time scores. Such a match updates the ratings of its two teams and gives no training estimate. The team goal model of such a league multiplies the full-time goals by a fixed factor.
+- Verified by: a test of the training rows; a test of the ratings; a test of the team goal model with three leagues.
+
+**DA-05.** The form, the rest days and the rolling statistics of a match MUST use only results from before the date of that match.
+<!-- id: SRS-DA-05 | sdd: SDD-5.2 -->
+
+- Behavior: the rolling expected goals of a match use no value of that match and no value of a later date. The merge of the expected goals source follows the same rule.
+- Verified by: tests that change the result of one match and compare the features of that date and of earlier dates.
+
+**DA-06.** The league rate of a match MUST use only results of its league from more than 30 days before the match.
+<!-- id: SRS-DA-06 | sdd: SDD-5.2 -->
+
+- Behavior: a league with fewer than 50 such results has no rate. The predictor and the dataset builder give the same rate.
+- Verified by: a test with 115 matches of one league that changes results inside and outside the 30 days.
+
+**DA-07.** The rating of a team for a match MUST NOT use the result of that match or a result of a later date.
+<!-- id: SRS-DA-07 | sdd: SDD-5.2 -->
+
+- Behavior: the team goal model with a fixed decay follows the same rule for the matches that it does not fit.
+- Verified by: a test that changes the result of one match and compares the ratings before and after it; a test of the team goal model with a fixed decay.
+
+**DA-08.** The supplied history and the local history MUST hold each match one time, with a target that agrees with its half-time scores.
+<!-- id: SRS-DA-08 | sdd: SDD-5.3 -->
+
+- Behavior: no match of a stored history has a date after the last result of the raw season files. The three market shares of a stored match add to one.
+- Verified by: one test class for each stored history file.
+
+**DA-09.** The saved models MUST reproduce the reported test scores on the test matches that the supplied history gives.
+<!-- id: SRS-DA-09 | sdd: SDD-5.3 -->
+
+- Behavior: the replay gives the reported number of rows and the reported period of each partition, the reported feature lists, and the reported scores of the two models, of the market estimate and of the constant estimate.
+- Verified by: tests that build the partitions again and compare each number with the saved metrics file.
