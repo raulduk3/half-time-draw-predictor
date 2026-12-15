@@ -144,3 +144,15 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(ev.seasons(test).tolist(), ["custom", "2122", "2223", "2223"])
         self.assertEqual(ev.seasons(test.drop(columns="season")).tolist(),
                          ["2122", "2122", "2223", "2223"])
+
+    def test_paired_bootstrap_matches_explicit_resamples(self):
+        frame = tables()[2]
+        ids = np.array([[0, 1, 2, 3], [0, 0, 1, 3], [2, 2, 3, 3]])
+        scores = ev.score_samples(frame, ["A", "B"], [ids[:1], ids[1:]])
+        np.testing.assert_allclose(scores["A"]["AUC"], [.625, 1., .5])
+        np.testing.assert_allclose(scores["A"]["Brier"], [
+            (.01 + .36 + .49 + .09)/4, (.02 + .36 + .09)/4, (.49 + .09)/2])
+        np.testing.assert_allclose(scores["B"]["AUC"], [.5, .5, .5])
+        np.testing.assert_allclose(scores["B"]["Log loss"], [math.log(2)] * 3)
+        np.testing.assert_array_equal(scores["A"]["count"][:, 3], [2, 1, 4])
+        np.testing.assert_allclose(scores["A"]["observed"][:, 3], [.5, 0, .5])

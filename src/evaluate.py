@@ -145,3 +145,34 @@ def seasons(test):
         return inferred
     supplied = test.season.astype("string").str.strip()
     return supplied.mask(supplied.isna() | supplied.eq(""), inferred)
+
+
+METRICS = ("AUC", "Brier", "Log loss")
+
+
+def score_samples(frame, names, batches):
+    """Count sampled outcomes per distinct forecast. Reuse the same row indices for every model."""
+    y = frame.result.to_numpy(int)
+    ranks = {}
+    for name in names:
+        p, rank = np.unique(frame[name].to_numpy(float), return_inverse=True)
+        ranks[name] = p, 2 * rank + y
+
+    results = {name: [] for name in names}
+    for indices in batches:
+        for name, (p, codes) in ranks.items():
+            # Offsets keep each replicate in a separate section of the histogram.
+            width = 2 * len(p)
+            sampled = codes[indices] + width * np.arange(len(indices))[:, None]
+            counts = np.bincount(sampled.ravel(), minlength=width * len(indices))
+            counts = counts.reshape(len(indices), len(p), 2)
+            negative, positive = counts[:, :, 0], counts[:, :, 1]
+            n, mean, observed = calibration(p, negative, positive)
+            results[name].append({
+                "AUC": auc(negative, positive),
+                "Brier": brier(p, negative, positive),
+                "Log loss": log_loss(p, negative, positive),
+                "count": n, "predicted": mean, "observed": observed,
+            })
+    return {name: {key: np.concatenate([batch[key] for batch in batches])
+                   for key in batches[0]} for name, batches in results.items()}
