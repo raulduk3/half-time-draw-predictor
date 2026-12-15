@@ -191,6 +191,37 @@ class FeatureTimeTests(unittest.TestCase):
         self.assertEqual(before.form("A", matches.loc[7, "Date"])["gf_r5"], 0.2)
         self.assertEqual(before.form("B", matches.loc[7, "Date"])["gf_r5"], 0.8)
 
+    def test_league_rate_uses_only_eligible_history(self):
+        matches = _team_history().iloc[:1].copy()
+        matches = pd.concat([matches] * 115, ignore_index=True)
+        matches["Date"] = pd.date_range("2020-01-01", periods=115)
+        matches["y_ht_draw"] = (matches.index % 3 == 0).astype(float)
+        matches["league_encoded"], matches["country_encoded"] = 1, 2
+        # The second league has too few observations for a rate.
+        other = matches.iloc[:3].copy()
+        other["league"], other["league_encoded"] = "E1", 3
+        matches = pd.concat([matches, other], ignore_index=True).sort_values("Date").reset_index(drop=True)
+        changed = matches.copy()
+        mutation = matches.index[(matches.league == "E0") & (matches.Date == pd.Timestamp("2020-03-21"))][0]
+        changed.loc[mutation, "y_ht_draw"] = 1 - changed.loc[mutation, "y_ht_draw"]
+        original, perturbed = _quiet(league_rates, matches), _quiet(league_rates, changed)
+        before, after = MatchHistory(matches), MatchHistory(changed)
+        for i, row in matches.iterrows():
+            eligible = matches[(matches.league == row.league) & (matches.Date < row.Date - pd.Timedelta(days=30))]
+            expected = eligible.y_ht_draw.mean() if len(eligible) >= 50 else np.nan
+            actual = original.loc[i, "league_ht_draw_rate_historical"]
+            indexed = before.league_features(row.league, row.Date).get("league_ht_draw_rate_historical", np.nan)
+            if pd.isna(expected):
+                self.assertTrue(pd.isna(actual))
+                self.assertTrue(pd.isna(indexed))
+            else:
+                self.assertAlmostEqual(actual, expected)
+                self.assertAlmostEqual(indexed, expected)
+            if row.Date <= matches.loc[mutation, "Date"] + pd.Timedelta(days=30):
+                self.assertEqual(before.league_features(row.league, row.Date), after.league_features(row.league, row.Date))
+        protected = matches.Date <= matches.loc[mutation, "Date"] + pd.Timedelta(days=30)
+        self.assertUnchanged(original, perturbed, protected, ["league_ht_draw_rate_historical"])
+        self.assertLaterChange(original, perturbed, ~protected, ["league_ht_draw_rate_historical"])
 
     def _rating_inputs(self, matches):
         elo = EloRatingSystem(k=32)
