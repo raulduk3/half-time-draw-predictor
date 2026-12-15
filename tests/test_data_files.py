@@ -264,6 +264,18 @@ class _StoredRules:
                      "cross_league_date_team_groups": cross_leagues, "examples": _sample(self.frame, duplicate)},
                     [f"{int(duplicate.sum())} rows repeat a match key"] if duplicate.any() else [])
 
+    # In each file, 461 pairs repeat the same teams, date, scores and B365 odds.
+    @_fails_for("Audit", "Bundled", "Local")
+    def test_matches_do_not_repeat_across_leagues(self):
+        if "league" not in self.frame:
+            self.skipTest(f"No league column in {self.relative}")
+        repeated = self.frame.loc[self.frame.duplicated(KEY, keep=False)]
+        groups = repeated.groupby(KEY).league.nunique()
+        cross = groups.gt(1)
+        identical = repeated.duplicated(KEY + SCORES + ["B365H", "B365D", "B365A"])
+        self.finish({"cross_league_groups": int(cross.sum()), "same_scores_and_prices": int(identical.sum())},
+                    [f"{int(cross.sum())} date and team keys occur in different leagues"] if cross.any() else [])
+
     def test_match_dates_do_not_exceed_raw_results(self):
         raw, _ = _raw_matches()
         maximum = raw.Date.max()
