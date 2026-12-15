@@ -191,3 +191,15 @@ class IntervalTests(unittest.TestCase):
         observed = ev.interval(scores["observed"][:, 3])
         np.testing.assert_allclose([mean.value, mean.low, mean.high], [.35, .312, .388])
         np.testing.assert_allclose([observed.value, observed.low, observed.high], [.5, .025, .975])
+
+    def test_undefined_metrics_report_valid_resample_counts(self):
+        frame = tables()[2]
+        ids = np.array([[0, 1, 2, 3], [0, 0, 2, 2], [0, 0, 1, 1], [2, 2, 3, 3]])
+        scores = ev.score_samples(frame, ["A"], [ids])["A"]
+        self.assertTrue(np.isnan(scores["AUC"][1]))
+        self.assertEqual(ev.interval(scores["AUC"]).valid, 2)
+        self.assertEqual(ev.interval(scores["Brier"]).valid, 3)
+        self.assertEqual(ev.interval(scores["observed"][:, 9]).valid, 2)
+        empty = ev.interval(scores["observed"][:, 0])
+        self.assertEqual(empty.valid, 0)
+        self.assertTrue(np.isnan([empty.value, empty.low, empty.high]).all())

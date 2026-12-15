@@ -204,3 +204,4 @@ def interval(values):
     valid = draws[np.isfinite(draws)]
     low, high = np.percentile(valid, [2.5, 97.5], method="linear") if valid.size else (np.nan, np.nan)
     return Estimate(values[0], low, high, len(valid))
+
