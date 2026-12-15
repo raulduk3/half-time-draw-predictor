@@ -247,6 +247,18 @@ class FeatureTimeTests(unittest.TestCase):
         original, perturbed = self._rating_inputs(matches), self._rating_inputs(changed)
         np.testing.assert_array_equal(original[:7], perturbed[:7])
 
+    @unittest.expectedFailure
+    def test_elo_training_probabilities_exclude_future_results(self):
+        # Unmarked focused run failed: row 90's result changed row 0 probability
+        # 0.4240046088456961 -> 0.4183792069785517 through the full-fit logit.
+        matches = _team_history()
+        changed = matches.copy()
+        changed.loc[90, ["HTHG", "HTAG", "y_ht_draw"]] = [0, 0, 1]
+        original, _ = _v4_features(matches)
+        perturbed, _ = _v4_features(changed)
+        self.assertLaterChange(original, perturbed, matches.index > 90, ["elo_draw_prob"])
+        self.assertUnchanged(original, perturbed, matches.index <= 90, ["elo_draw_prob"])
+
 
 if __name__ == "__main__":
     unittest.main()
