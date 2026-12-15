@@ -82,3 +82,37 @@ class QuoteMatchTests(unittest.TestCase):
                 accepted, rejected = match_quotes(fixtures, pd.DataFrame([ht]), pd.DataFrame([self._ft(ht)]))
                 self.assertEqual(len(accepted), 1)
                 self.assertTrue(rejected.empty)
+
+    def test_ambiguous_or_duplicate_events_cannot_create_bets(self):
+        ht = self._event()
+        ft = self._ft(ht)
+        fixtures = self._fixtures()
+        cases = [
+            (pd.concat([fixtures, fixtures]), [ht], [ft], ["ambiguous_fixture"]),
+            (fixtures, [ht, deepcopy(ht)], [ft], ["duplicate_event_id"] * 2),
+            (fixtures, [ht, self._event("other_id")], [ft, self._ft(self._event("other_id"))], ["duplicate_fixture_quotes"] * 2),
+            (fixtures, [ht], [ft, deepcopy(ft)], ["ambiguous_ft_quote"]),
+            (fixtures, [self._event(home_team="Manchester Unite")], [self._ft(self._event(home_team="Manchester Unite"))], ["unmatched_fixture"]),
+            (fixtures, [self._event(home_team="West Ham United", away_team="Manchester United")], [self._ft(self._event(home_team="West Ham United", away_team="Manchester United"))], ["unmatched_fixture"]),
+            (fixtures.assign(league="E1"), [self._event(league="E1")], [self._ft(self._event(league="E1"))], ["unmatched_fixture"]),
+            (fixtures, [self._event(event_id="")], [self._ft(self._event(event_id=""))], ["invalid_event_identity"]),
+        ]
+        for index, (fixture_rows, ht_rows, ft_rows, reasons) in enumerate(cases):
+            with self.subTest(case=index):
+                accepted, rejected = match_quotes(fixture_rows, pd.DataFrame(ht_rows), pd.DataFrame(ft_rows))
+                self.assertTrue(accepted.empty)
+                self.assertEqual(rejected.reason.tolist(), reasons)
+                self.assertEqual(rejected.source_row.tolist(), list(range(len(ht_rows))))
+
+        # Extra fixture fields cannot affect identity or price selection.
+        accepted, rejected = match_quotes(fixtures, pd.DataFrame([ht]), pd.DataFrame([ft]))
+        other, other_rejected = match_quotes(fixtures.assign(unused_field="unread"), pd.DataFrame([ht]), pd.DataFrame([ft]))
+        pd.testing.assert_frame_equal(accepted, other)
+        pd.testing.assert_frame_equal(rejected, other_rejected)
+        empty, empty_rejected = match_quotes(fixtures, pd.DataFrame(columns=list(ht)), pd.DataFrame([ft]))
+        self.assertTrue(empty.empty)
+        self.assertTrue(empty_rejected.empty)
+
+
+if __name__ == "__main__":
+    unittest.main()
