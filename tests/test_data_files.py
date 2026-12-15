@@ -522,6 +522,13 @@ class ReferenceReplay(unittest.TestCase):
         _evidence(test_effect=changed, count=len(changed))
         self.assertEqual(self.before_test_features, self.full_features)
 
+    # The full selection included 28 rolling statistics absent from training-only selection.
+    @unittest.expectedFailure
+    def test_reference_feature_selection_uses_training_only(self):
+        changed = sorted(set(self.full_features) ^ set(self.training_features))
+        _evidence(held_out_effect=changed, count=len(changed))
+        self.assertEqual(self.training_features, self.full_features)
+
     def prediction_inputs(self, p):
         matches = self.test_rows
         positions = np.flatnonzero((matches.Date == "2024-08-18") & (matches.league == "E0")
