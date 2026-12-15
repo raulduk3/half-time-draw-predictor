@@ -466,6 +466,14 @@ class ReferenceReplay(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             steps.engineer_market_features(rows)
         train, val, test = steps.split_rows(rows)
+        def selected(frame):
+            return steps.assemble_model_b_features(frame, steps.select_model_b_features(frame))
+
+        with redirect_stdout(io.StringIO()):
+            cls.market_features = steps.select_market_features(train, steps.MODEL_A_FEATURES)
+            cls.full_features = selected(rows)
+            cls.before_test_features = selected(rows.iloc[:len(train) + len(val)])
+            cls.training_features = selected(train)
         cls.predictor = p
         cls.n_total = len(rows)
         cls.rate = rows.y_ht_draw.mean()
@@ -475,6 +483,8 @@ class ReferenceReplay(unittest.TestCase):
         for label, frame in [("train", train), ("val", val), ("test", test)]:
             start, end = frame.Date.min(), frame.Date.max()
             cls.partitions[label] = dict(n=len(frame), period=f"{start.date()} → {end.date()}",
+                                         repeats=int(frame.duplicated(KEY).sum()),
+                                         proxies=int(frame.league.isin(["USA_MLS", "MEX_LigaMX"]).sum()),
                                          first_day=int(frame.Date.eq(start).sum()),
                                          last_day=int(frame.Date.eq(end).sum()), rate=frame.y_ht_draw.mean())
         cls.test_rows = steps.add_model_b_extra(test, p.dc, p.elo, p.ref_model)
@@ -501,6 +511,11 @@ class ReferenceReplay(unittest.TestCase):
             self.assertIn(name, self.test_rows)
             self.assertTrue(self.test_rows[name].notna().any(), name)
         self.assertTrue(np.isfinite(self.a).all() and np.isfinite(self.b).all())
+
+    def test_reference_feature_lists_match_current_selection(self):
+        self.assertEqual(self.market_features, self.predictor.feat_a)
+        self.assertEqual(self.full_features, self.predictor.feat_b)
+        self.assertFalse(set(self.full_features) & (API_PRICES | set(SCORES) | {"n_bookmakers", steps.TARGET}))
 
     def prediction_inputs(self, p):
         matches = self.test_rows
