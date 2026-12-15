@@ -85,3 +85,17 @@ def market_probability(frame):
         raise ValueError("Require complete decimal prices above 1")
     implied = 1 / prices
     return implied[:, 1] / implied.sum(axis=1)
+
+
+def fit_market(validation):
+    return IsotonicRegression(out_of_bounds="clip").fit(validation.market, validation.result)
+
+
+def forecasts(data):
+    """Freeze every forecast before the first bootstrap draw."""
+    test = data.test.copy()
+    test["Constant"] = data.constant
+    test["League"], fallback = data.league_rates()
+    curve = fit_market(data.validation)
+    test["Market"] = np.clip(curve.predict(test.market), .01, .99)
+    return test, fallback

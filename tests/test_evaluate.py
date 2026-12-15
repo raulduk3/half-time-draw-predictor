@@ -82,3 +82,11 @@ class InputTests(unittest.TestCase):
         prices.loc[1, "B365H"] = 1
         with self.assertRaises(ValueError):
             ev.market_probability(prices)
+
+    def test_market_calibration_matches_hand_pooled_validation_rates(self):
+        data = ev.prepare(*tables(), ["A"])
+        curve = ev.fit_market(data.validation)
+        # Two middle results, 1 followed by 0, pool at .5.
+        np.testing.assert_allclose(curve.predict([.2, .3, .35, .4, .5]), [0, .5, .5, .5, 1])
+        forecasts, _ = ev.forecasts(data)
+        np.testing.assert_allclose(forecasts.Market, [.01, .5, .5, .99])
