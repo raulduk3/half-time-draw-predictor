@@ -118,3 +118,33 @@ Example, not part of the specification:
 
 - `DixonColes.fit` minimizes the weighted loss of the half-time scores with the gradient from `_loss_and_gradient`.
 - The attack values of the teams add to zero after the fit.
+
+## 4. Data update
+
+#### SDD-4.1 Season files
+<!-- id: SDD-4.1 | implements: SRS-UP-01, SRS-UP-02 | code: src/update_data.py | tests: tests/test_update.py -->
+
+- `download_current_season` asks for each season file from the last recorded season of a league to the present season, with the date of the stored file in the request.
+- It reads the answer with `_read_results` before it writes the file, so an answer that is no result table changes no file. An answer `304` counts as a file with no change.
+- It raises an error when no league gives a file or an answer `304`.
+- `find_new_matches` gives the matches of the season files that the history does not hold, one row for each match key, with complete scores only.
+
+#### SDD-4.2 Local history and refit
+<!-- id: SDD-4.2 | implements: SRS-UP-03, SRS-UP-04 | code: src/update_data.py | tests: tests/test_update.py -->
+
+- `main` writes the updated history and the fitted team models to the folder of the local update. It does not write the supplied history.
+- The option `--full` builds the local history again from the supplied history and the season files.
+- The option `--skip-refit` leaves the team models as they are; the next update with no such option runs `refit_submodels` one time.
+
+#### SDD-4.3 Rows of the builder and of the update
+<!-- id: SDD-4.3 | implements: SRS-UP-05, SRS-UP-06, SRS-UP-07 | code: src/build_mega_dataset.py, src/update_data.py | tests: tests/test_raw_matches.py, tests/test_predict.py -->
+
+- `load_and_process_all_data` of the builder reads each raw season file, leaves out a row with no date, no team or no half-time score, and skips a file with no required column.
+- `incremental_update` gives each new match the same result, target and odds values as the builder gives.
+- `compute_features_for_new_rows` computes the form of a new match from the earlier matches of each team at home and away.
+
+#### SDD-4.4 Market features
+<!-- id: SDD-4.4 | implements: SRS-UP-08 | code: src/features.py, src/v4_steps.py | tests: tests/test_raw_matches.py -->
+
+- `transform_odds` and `engineer_market_features` give the logarithm of each recorded price and the spread of the draw prices of the bookmakers.
+- They change no recorded price, and the spread ignores a bookmaker with no price.

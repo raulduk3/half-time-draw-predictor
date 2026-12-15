@@ -213,3 +213,55 @@ No system requirements yet. The first changes that the owner accepts add them he
 
 - Observable: the gradient agrees with the finite differences of the loss for three values of the dependence parameter.
 - Verified by: a test of the gradient; a test that fits the supplied history of one league with no numeric warning.
+
+## UP. Data update
+<!-- section: SRS-UP | sys: SYS-DA-01 -->
+
+**UP-01.** The data update MUST add each new match of the season files to the local history one time.
+<!-- id: SRS-UP-01 | sdd: SDD-4.1 -->
+
+- Behavior: a match is new when the history does not hold its league, its date and its two teams. A result that arrives late, with an earlier date than the last stored match, is added also.
+- Behavior: the update reads the files from the last recorded season of each league to the present season. A row with an incomplete score is not added.
+- Verified by: a test with a late result, a row that occurs two times, a row with no score and a new season.
+
+**UP-02.** When a downloaded season file is not a result table, the data update MUST keep the stored file of that season.
+<!-- id: SRS-UP-02 | sdd: SDD-4.1 -->
+
+- Behavior: an answer that says that the file did not change keeps the stored file and counts as no update.
+- On failure: when no league gives a result table or an answer of no change, the update stops with an error.
+- Verified by: a test with an answer that is an error page, and with an answer of no change.
+
+**UP-03.** The data update MUST write the updated history to the local folder and leave the supplied history unchanged.
+<!-- id: SRS-UP-03 | sdd: SDD-4.2 -->
+
+- Behavior: a full update builds the local history again from the supplied history and the season files.
+- Verified by: a test that compares the bytes of the supplied history before and after a full update.
+
+**UP-04.** When the user defers the refit of the team models, the next normal data update MUST refit them one time.
+<!-- id: SRS-UP-04 | sdd: SDD-4.2 -->
+
+- Behavior: an update with the option to defer runs no refit. A second normal update with no new match runs no second refit.
+- Verified by: a test with one deferred update and two normal updates.
+
+**UP-05.** The dataset builder MUST keep each raw match that has a date, two teams and a half-time score, with its recorded values unchanged.
+<!-- id: SRS-UP-05 | sdd: SDD-4.3 -->
+
+- Behavior: a row with no value in one of these fields, or with a date that the builder cannot read, is left out. A file that lacks a required column gives no row, and the builder counts it as skipped.
+- Verified by: a test with three valid rows, six invalid rows and one file with no required column.
+
+**UP-06.** The data update MUST give each new match the same result, target and odds values as the dataset builder gives.
+<!-- id: SRS-UP-06 | sdd: SDD-4.3 -->
+
+- Verified by: a test that compares the rows of an update with the rows of the builder for the same raw matches.
+
+**UP-07.** The data update MUST compute the form of a new match from the earlier half-time scores of each team at home and away.
+<!-- id: SRS-UP-07 | sdd: SDD-4.3 -->
+
+- Behavior: the form of a team uses its matches at the two venues. The score of the new match itself is not used.
+- Verified by: a test with three matches of two teams and hand values.
+
+**UP-08.** The market features of a match MUST be the logarithm of each recorded price and the spread of the recorded draw prices.
+<!-- id: SRS-UP-08 | sdd: SDD-4.4 -->
+
+- Behavior: the recorded prices stay unchanged. The spread uses each bookmaker that has a draw price and ignores a missing price.
+- Verified by: a test that compares each feature with hand values and compares the table before and after.
