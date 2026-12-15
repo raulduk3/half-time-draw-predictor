@@ -517,3 +517,7 @@ class ReferenceReplay(unittest.TestCase):
     def test_model_a_prediction_matches_training_features(self):
         pos, a, _ = self.prediction_inputs()
         self.compare_features(self.predictor.feat_a, self.a[pos], a)
+
+    def test_model_b_prediction_matches_training_features(self):
+        pos, _, b = self.prediction_inputs()
+        self.compare_features(self.predictor.feat_b, self.b[pos], b)
