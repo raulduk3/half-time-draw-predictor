@@ -259,6 +259,20 @@ class FeatureTimeTests(unittest.TestCase):
         self.assertLaterChange(original, perturbed, matches.index > 90, ["elo_draw_prob"])
         self.assertUnchanged(original, perturbed, matches.index <= 90, ["elo_draw_prob"])
 
+    @unittest.expectedFailure
+    def test_dixon_coles_early_rates_exclude_future_results(self):
+        # Unmarked focused run failed: row 35's result changed rows 0..35
+        # from 0.35 to 0.3333333333333333 through the first-60% draw rate.
+        matches = _team_history()
+        changed = matches.copy()
+        old = matches.loc[35]
+        changed.loc[35, ["HTHG", "HTAG", "y_ht_draw"]] = [0, 0, 1] if old.HTHG != old.HTAG else [3, 0, 0]
+        original, models = _v4_features(matches)
+        perturbed, _ = _v4_features(changed)
+        self.assertIn("E0", models[0].league_models_)
+        self.assertLaterChange(original, perturbed, matches.index > 35, ["dc_draw_prob"])
+        self.assertUnchanged(original, perturbed, matches.index <= 35, ["dc_draw_prob"])
+
 
 if __name__ == "__main__":
     unittest.main()
