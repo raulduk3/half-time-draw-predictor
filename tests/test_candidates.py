@@ -137,6 +137,29 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Quote date"):
             cand.features(rows.assign(as_of="2020-01-06"), history)
 
+    def test_team_rates_use_past_league_information_only(self):
+        history = pd.DataFrame([
+            self.fixture("2020-01-01", HomeTeam="Team", AwayTeam="X"),
+            self.fixture("2020-01-02", HomeTeam="Y", AwayTeam="Team", HTHG=1, HTAG=1),
+            self.fixture("2020-01-03", HomeTeam="Team", AwayTeam="Z", HTHG=2),
+            self.fixture("2020-01-01", league="Other", HTHG=100),
+            self.fixture("2020-01-04", HomeTeam="Team", HTHG=100),
+            self.fixture("2020-01-05", HomeTeam="Team", HTHG=100),
+        ])
+        rows = pd.DataFrame([
+            self.fixture("2020-01-04", HomeTeam="Team", AwayTeam="New"),
+            self.fixture("2020-01-04", league="Cold", HomeTeam="Team", AwayTeam="New"),
+        ])
+        X = cand.features(rows, history)
+        np.testing.assert_allclose(X.loc[0, ["league_ht_goal_mean", "league_scoreless_rate",
+                                             "league_goal_draw_rate"]].to_numpy(float), [2 / 3, 1 / 3, .5])
+        np.testing.assert_allclose(X.loc[0, ["home_ht_gf", "home_ht_ga", "home_scoreless_rate",
+                                             "home_goal_draw_rate"]].to_numpy(float), [29 / 39, 23 / 39, 1 / 3, .5])
+        np.testing.assert_allclose(X.loc[0, ["away_ht_gf", "away_ht_ga", "away_scoreless_rate",
+                                             "away_goal_draw_rate"]].to_numpy(float), [2 / 3, 2 / 3, 1 / 3, .5])
+        np.testing.assert_allclose(X.loc[1, cand.TEAM_COLUMNS].to_numpy(float), [.5] * 8)
+        np.testing.assert_allclose(X[["home_history_count", "away_history_count"]], [[3, 0], [0, 0]])
+
 
 if __name__ == "__main__":
     unittest.main()
