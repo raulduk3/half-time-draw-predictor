@@ -511,3 +511,9 @@ class ReferenceReplay(unittest.TestCase):
                     if not np.isclose(a, b, atol=1e-7, rtol=1e-6)}
         _evidence(match="Chelsea v Man City, E0, 2024-08-18", compared=len(names), differences=mismatch)
         self.assertFalse(mismatch, f"Training and prediction inputs differ: {mismatch}")
+
+    # All three scaled log_ps inputs and odds_spread_draw differed on 2024-08-18.
+    @unittest.expectedFailure
+    def test_model_a_prediction_matches_training_features(self):
+        pos, a, _ = self.prediction_inputs()
+        self.compare_features(self.predictor.feat_a, self.a[pos], a)
