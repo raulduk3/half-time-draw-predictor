@@ -160,3 +160,56 @@ No system requirements yet. The first changes that the owner accepts add them he
 - Behavior: the report holds the fixtures of the feed whose difference is its minimum or more. Its default minimum is 0.01.
 - Observable: the report has no value that the JSON form cannot hold.
 - Verified by: a test that builds the report for one fixture of the feed.
+
+## TR. Training steps
+<!-- section: SRS-TR | sys: SYS-PR-01 -->
+
+**TR-01.** The training MUST split the match rows in their order into 70 percent training, 15 percent validation and 15 percent test rows.
+<!-- id: SRS-TR-01 | sdd: SDD-3.1 -->
+
+- Behavior: the split is by the number of rows, not by the date.
+- Limits: the matches of one date can be on the two sides of a cut. Two tests show this, and they stay as expected failures.
+- Verified by: a read of the code; the tests of the medians and the scale use this split.
+
+**TR-02.** The training MUST compute the medians and the scale of the features from the training rows only.
+<!-- id: SRS-TR-02 | sdd: SDD-3.1 -->
+
+- Behavior: a value of a validation row or a test row changes no median and no scale.
+- Verified by: a test that puts extreme values into the other rows and compares the medians; a test that does the same for the scale.
+
+**TR-03.** The training MUST fit each estimator on the training rows and their results only.
+<!-- id: SRS-TR-03 | sdd: SDD-3.2 -->
+
+- Behavior: this applies to the estimator of the odds model and to the two candidates of the team statistics model.
+- Verified by: a test that reads the rows that each fit receives.
+
+**TR-04.** The training MUST tune the rating step and the decay of the team models inside the training rows.
+<!-- id: SRS-TR-04 | sdd: SDD-3.2 -->
+
+- Behavior: each tuning fits on the first part of the training rows and scores on the rest of them. No validation row and no test row is used.
+- Verified by: a test that reads the rows of each fit and of each score of the tuning.
+
+**TR-05.** The training MUST select the team statistics model by its validation score and use no test row for the selection.
+<!-- id: SRS-TR-05 | sdd: SDD-3.2 -->
+
+- Behavior: the two candidates stop early on the validation rows. The candidate with the higher validation score is the model.
+- Verified by: a test that reads the rows of the early stop and changes the test results.
+
+**TR-06.** The training MUST fit each calibrator on the validation rows only.
+<!-- id: SRS-TR-06 | sdd: SDD-3.3 -->
+
+- Behavior: each of the two models has one calibrator. A calibrated estimate is not below 0.01 and not above 0.99.
+- Limits: the validation rows serve the selection and the calibration. One test shows this, and it stays as an expected failure.
+- Verified by: a test that changes the test estimates and compares the calibrator.
+
+**TR-07.** The training MUST compute each reported score from the test results and the calibrated estimates of the same matches.
+<!-- id: SRS-TR-07 | sdd: SDD-3.3 -->
+
+- Behavior: the scores are the area under the curve and the Brier score. The market estimate is scored on the test matches with valid odds. The constant estimate is the rate of the training results.
+- Verified by: tests with hand values for the two scores, for the market estimate and for the constant estimate; a test that reads the arguments of the score calls.
+
+**TR-08.** The fit of the team goal model MUST use the exact gradient of its loss.
+<!-- id: SRS-TR-08 | sdd: SDD-3.4 -->
+
+- Observable: the gradient agrees with the finite differences of the loss for three values of the dependence parameter.
+- Verified by: a test of the gradient; a test that fits the supplied history of one league with no numeric warning.

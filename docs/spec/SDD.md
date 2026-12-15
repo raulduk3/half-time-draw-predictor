@@ -88,3 +88,33 @@ Example, not part of the specification:
 - `build_picks_report` scans the feed, keeps the results above its minimum difference (default 0.01) and adds a context to each one.
 - The context holds the statistics of the league, the five last results of each team and the previous meetings of the two teams.
 - The report has no value that JSON cannot hold.
+
+## 3. Training steps
+
+#### SDD-3.1 Partitions, medians and scale
+<!-- id: SDD-3.1 | implements: SRS-TR-01, SRS-TR-02 | code: src/v4_steps.py, src/train_v4.py | tests: tests/test_split_and_fit.py -->
+
+- `split_rows` cuts the rows at 70 percent and at 85 percent of their number, in the order of the table.
+- `training_medians` gives the median of each feature of the two models from the training rows; a feature with no value gets 0.
+- `scale_market` fits the scale of the market features on the training rows and applies it to the three parts.
+- `src/train_v4.py` calls the two functions with the training rows only; a test reads the arguments of the calls from the text of the script.
+
+#### SDD-3.2 Fits, tuning and selection
+<!-- id: SDD-3.2 | implements: SRS-TR-03, SRS-TR-04, SRS-TR-05 | code: src/v4_steps.py, src/train_v4.py | tests: tests/test_split_and_fit.py -->
+
+- `fit_market` fits the logistic regression of model A; `fit_xgboost` and `fit_lightgbm` fit the two candidates of model B. Each fit gets the training rows and their results.
+- `tune_elo` and `tune_decay` fit on the first part of the training rows and score on the rest of the training rows.
+- The two candidates of model B stop early on the validation rows, and `select_model_b` takes the candidate with the higher validation score.
+
+#### SDD-3.3 Calibration and reported scores
+<!-- id: SDD-3.3 | implements: SRS-TR-06, SRS-TR-07 | code: src/v4_steps.py, src/train_v4.py | tests: tests/test_split_and_fit.py, tests/test_reported_metrics.py -->
+
+- `calibrate` fits an isotonic regression on the validation estimates and limits each calibrated estimate to the range from 0.01 to 0.99.
+- `scores` gives the area under the curve and the Brier score; `market_scores` scores the market estimate on the rows with valid odds; `constant_forecast` is the rate of the training results.
+- `src/train_v4.py` calls `scores` with the test results and the calibrated test estimates.
+
+#### SDD-3.4 The team goal model
+<!-- id: SDD-3.4 | implements: SRS-TR-08 | code: src/dixon_coles.py | tests: tests/test_dixon_coles.py -->
+
+- `DixonColes.fit` minimizes the weighted loss of the half-time scores with the gradient from `_loss_and_gradient`.
+- The attack values of the teams add to zero after the fit.
