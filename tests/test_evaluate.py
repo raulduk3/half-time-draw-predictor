@@ -175,3 +175,19 @@ class GroupTests(unittest.TestCase):
                 self.assertAlmostEqual(scores[name]["Brier"][0], expected)
         strict = dict(ev.groups(frame, {"validation/test": "2022-06-29"}))
         self.assertEqual(strict["After validation"]["match"].tolist(), ["t1", "t2", "t3"])
+
+
+class IntervalTests(unittest.TestCase):
+    def test_percentile_intervals_match_hand_interpolation(self):
+        # The first value is the point estimate. Four draws span three gaps.
+        result = ev.interval([.6, .8, .2, .4, .6])
+        self.assertEqual((result.value, result.valid), (.6, 4))
+        self.assertAlmostEqual(result.low, .2 + .075 * .2)
+        self.assertAlmostEqual(result.high, .8 - .075 * .2)
+        frame = tables()[2].assign(A=[.31, .39, .31, .39])
+        ids = np.array([[0, 1, 2, 3], [0, 0, 0, 0], [1, 1, 1, 1]])
+        scores = ev.score_samples(frame, ["A"], [ids])["A"]
+        mean = ev.interval(scores["predicted"][:, 3])
+        observed = ev.interval(scores["observed"][:, 3])
+        np.testing.assert_allclose([mean.value, mean.low, mean.high], [.35, .312, .388])
+        np.testing.assert_allclose([observed.value, observed.low, observed.high], [.5, .025, .975])

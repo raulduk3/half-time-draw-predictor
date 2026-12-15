@@ -188,3 +188,19 @@ def groups(test, overlaps):
         yield f"Season {season}", part
     for league, part in test.groupby("league"):
         yield f"League {league}", part
+
+
+@dataclass(frozen=True)
+class Estimate:
+    value: float
+    low: float
+    high: float
+    valid: int
+
+
+def interval(values):
+    """The first value is the original estimate. Only the remaining values are resamples."""
+    draws = np.asarray(values[1:], dtype=float)
+    valid = draws[np.isfinite(draws)]
+    low, high = np.percentile(valid, [2.5, 97.5], method="linear") if valid.size else (np.nan, np.nan)
+    return Estimate(values[0], low, high, len(valid))
