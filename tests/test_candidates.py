@@ -54,6 +54,28 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(constrained.classifier_.coef_[0, 0], 0)
         np.testing.assert_allclose(constrained.predict_proba(X), [.5] * 3)
 
+    def test_league_adjustment_shrinks_and_handles_unseen_leagues(self):
+        rows = pd.DataFrame([
+            self.fixture(league=league, HTHG=int(not draw), HTAG=0)
+            for league, labels in (("Common", [0, 1] * 15), ("Rare", [1] * 6),
+                                   ("Frequent", [1] * 30))
+            for draw in labels
+        ])
+        X = cand.features(rows, rows.iloc[:0])
+        small = cand.fit_candidate("B", X, rows, {"C": .05})
+        large = cand.fit_candidate("B", X, rows, {"C": 100})
+        encoder = small.transformer_.named_transformers_["league"]
+        offsets = dict(zip(encoder.categories_[0], small.classifier_.coef_[0, 1:]))
+        self.assertGreater(offsets["Rare"], 0)
+        self.assertLess(offsets["Rare"], offsets["Frequent"])
+        self.assertLess(np.linalg.norm(small.classifier_.coef_[0, 1:]),
+                        np.linalg.norm(large.classifier_.coef_[0, 1:]))
+        unseen = cand.features(pd.DataFrame([self.fixture(league="Unseen")]), rows.iloc[:0])
+        transformed = small.transformer_.transform(unseen)
+        np.testing.assert_array_equal(transformed[0, 1:], np.zeros(3))
+        z = small.classifier_.intercept_[0] + small.classifier_.coef_[0, 0] * -np.log(3)
+        self.assertAlmostEqual(small.predict_proba(unseen)[0], 1 / (1 + np.exp(-z)))
+
 
 if __name__ == "__main__":
     unittest.main()
