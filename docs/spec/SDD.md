@@ -220,3 +220,26 @@ Example, not part of the specification:
 - `save_model` refuses to write over a saved model, and `load_model` refuses a file whose digest is not the digest of the selection; `select` and `replay` refuse a second run.
 - `attach_candidates` puts each candidate estimate beside the reference forecast by the match identifier and raises an error when the fixtures differ.
 - `src/experiment_report.py` builds its reports from the frozen replay only.
+
+## 8. Price replay
+
+#### SDD-8.1 Verified quotes
+<!-- id: SDD-8.1 | implements: SRS-BT-02 | code: src/quote_matches.py | tests: tests/test_quote_matches.py, tests/test_data_files.py -->
+
+- `match_quotes` reads the fixture identities, the half-time quotes and the full-time quotes. It uses no forecast and no result, makes no network request and writes no file.
+- It compares each quote time in UTC and gives each source row to the accepted result or to the rejected result with one reason.
+- `load_quotes` reads the local quote files and calls `match_quotes`.
+
+#### SDD-8.2 Stakes and settlement
+<!-- id: SDD-8.2 | implements: SRS-BT-03, SRS-BT-04 | code: src/backtest.py | tests: tests/test_backtest.py -->
+
+- `stakes` gives one unit where the estimate multiplied by the price is greater than 1, and it raises an error for a value that is no probability or no price.
+- `settle` pays the price minus 1 for a level half-time score and takes the unit for a different score. It leaves out a match with no complete half-time score and needs one identifier for each event.
+- A second result column pays 98 percent of each win, with the same stakes.
+
+#### SDD-8.3 Returns and paired comparison
+<!-- id: SDD-8.3 | implements: SRS-BT-05, SRS-BT-06 | code: src/backtest.py | tests: tests/test_backtest.py -->
+
+- `daily` adds the stakes and the results of one kickoff date in UTC; `totals` gives the stake, the net result, the return and the drawdown from the dates in their order.
+- `paired` draws whole dates again, with the same dates for each forecast, and gives each difference from the market forecast with an interval.
+- It raises an error when a forecast has different dates or events from the market forecast.

@@ -422,3 +422,39 @@ No system requirements yet. The first changes that the owner accepts add them he
 
 - On failure: the replay stops when the fixtures of a candidate and of the reference differ.
 - Verified by: a test that puts two candidate estimates beside the reference in a different order.
+
+## BT. Price replay
+<!-- section: SRS-BT | sys: SYS-BT-01 -->
+
+**BT-02.** The quote matcher MUST accept a half-time price only for one identified fixture, with a quote from before the kickoff.
+<!-- id: SRS-BT-02 | sdd: SDD-8.1 -->
+
+- Behavior: each source row is accepted or rejected one time, and a rejected row has one reason. The reasons include an event that occurs two times, a quote at or after the kickoff, an old quote, a price that is not valid and a fixture that is not found or not unique.
+- Behavior: the matcher uses no forecast and no result.
+- Verified by: a test with one accepted quote; a test with one row for each reason; a test that adds the numbers of the local quote files.
+
+**BT-03.** The replay MUST place one unit on a match only when the estimate multiplied by the half-time draw price is greater than 1.
+<!-- id: SRS-BT-03 | sdd: SDD-8.2 -->
+
+- Behavior: each stake is one unit. The units are hypothetical.
+- On failure: a value that is no probability, or a price that is not greater than 1, stops the replay.
+- Verified by: a test with four pairs of an estimate and a price.
+
+**BT-04.** The replay MUST settle each stake on the half-time score at the recorded half-time draw price.
+<!-- id: SRS-BT-04 | sdd: SDD-8.2 -->
+
+- Behavior: a level half-time score pays the price minus 1. A different score loses the unit. A match with no complete half-time score is left out.
+- Behavior: a second result pays 98 percent of each win, with the same stakes.
+- Verified by: a test with three events and hand values.
+
+**BT-05.** The replay MUST add the results of one kickoff date before it computes the return and the drawdown.
+<!-- id: SRS-BT-05 | sdd: SDD-8.3 -->
+
+- Behavior: the order of the fixtures of one date does not change the drawdown. The return is the net result divided by the stakes.
+- Verified by: a test with a hand ledger.
+
+**BT-06.** The replay MUST compare each forecast with the market forecast on the same dates and events, with resamples of whole dates.
+<!-- id: SRS-BT-06 | sdd: SDD-8.3 -->
+
+- On failure: a forecast with different dates or events stops the comparison.
+- Verified by: a test with explicit resamples and hand values for the difference and its interval.
