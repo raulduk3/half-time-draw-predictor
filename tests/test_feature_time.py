@@ -124,6 +124,24 @@ class FeatureTimeTests(unittest.TestCase):
                 self.assertEqual(original.loc[i, prefix + "_gd_r5"], np.mean(goals_for) - np.mean(goals_against))
                 self.assertEqual(original.loc[i, prefix + "_days_since_last"], (row.Date - prior.Date.max()).days)
 
+    def test_rolling_stats_ignore_current_and_future_values(self):
+        matches = _short_history()
+        changed = matches.copy()
+        changed.loc[5, STAT_COLUMNS] = np.arange(101, 113)
+        original = _quiet(rolling_stats, matches, STAT_COLUMNS)
+        perturbed = _quiet(rolling_stats, changed, STAT_COLUMNS)
+        columns = original.columns.difference(matches.columns).to_list()
+        self.assertEqual(len(columns), 28)
+        cutoff = matches.loc[5, "Date"]
+        self.assertUnchanged(original, perturbed, matches.Date <= cutoff, columns)
+        self.assertLaterChange(original, perturbed, matches.Date > cutoff, columns)
+        # A's five prior matches include both venues and the preceding day.
+        prior = matches.loc[[0, 1, 3, 4, 6]]
+        shots = [prior.loc[j, "HS" if prior.loc[j, "HomeTeam"] == "A" else "AS"] for j in prior.index]
+        on_target = [prior.loc[j, "HST" if prior.loc[j, "HomeTeam"] == "A" else "AST"] for j in prior.index]
+        self.assertEqual(original.loc[7, "away_hs_r5"], np.mean(shots))
+        self.assertEqual(original.loc[7, "away_hs_ratio_r5"], sum(on_target) / sum(shots))
+
 
     def _rating_inputs(self, matches):
         elo = EloRatingSystem(k=32)
