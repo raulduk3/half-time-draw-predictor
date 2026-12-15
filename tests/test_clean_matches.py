@@ -68,6 +68,21 @@ class CleanMatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "HTAG"):
             clean_matches(frame.drop(columns="HTAG"))
 
+        # An absent proxy flag still fails the cleaner. The replay can
+        # supply it only after confirmation against one complete raw row.
+        from src.experiments import verify_missing_flags
+        raw = pd.DataFrame([self.fixture(HomeTeam="Münster")])
+        held = raw.assign(ft_only=None, HomeTeam="Münster".encode().decode("latin-1"))
+        verified = verify_missing_flags(held, raw)
+        self.assertTrue(held.ft_only.isna().all())
+        self.assertFalse(verified.ft_only.iloc[0])
+        self.assertEqual(verified.HomeTeam.iloc[0], held.HomeTeam.iloc[0])
+        self.assertEqual(len(clean_matches(verified)[0]), 1)
+        for invalid in (raw.iloc[:0], raw.assign(HTHG=1), raw.assign(HTAG=None),
+                        raw.assign(B365A=9), pd.concat([raw, raw])):
+            with self.assertRaises(ValueError):
+                verify_missing_flags(held, invalid)
+
         # Source index labels do not replace positional fixture checks.
         duplicate_index = pd.DataFrame([good, good, self.fixture("2017-01-02")], index=[9, 9, 9])
         selected, removed = clean_matches(duplicate_index)
