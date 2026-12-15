@@ -133,6 +133,24 @@ class TargetTruthTests(unittest.TestCase):
         for part in (selected.iloc[:4], selected.iloc[4:5], selected.iloc[5:]):
             self.assertTrue(part[["HTHG", "HTAG"]].notna().all().all())
 
+    # Evidence before expectedFailure: source .venv/bin/activate && python -m
+    # unittest -v tests.test_target.TargetTruthTests.test_supervised_rows_require_complete_half_time_scores
+    # The assertion failed: "Supervised rows retain 3 incomplete score pairs".
+    @unittest.expectedFailure
+    def test_supervised_rows_require_complete_half_time_scores(self):
+        from src.v4_steps import clean_training_rows
+
+        frame = pd.concat([self.complete, self.missing()], ignore_index=True)
+        frame = create_target(frame)
+        # Missing scores must not become supervised outcomes with an incorrect
+        # flag. Test the score evidence independently of the flag.
+        frame["ft_only"] = False
+        selected = clean_training_rows(frame, pd.Timestamp("2024-02-01"))
+        self.assertTrue(
+            selected[["HTHG", "HTAG"]].notna().all().all(),
+            f"Supervised rows retain {selected[['HTHG', 'HTAG']].isna().any(axis=1).sum()} incomplete score pairs",
+        )
+
     def test_elo_proxy_updates_ratings_only(self):
         proxies = self.complete.iloc[:4].copy()
         proxies["Date"] = pd.date_range("2024-02-01", periods=4)
