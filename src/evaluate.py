@@ -77,3 +77,11 @@ class Partitions:
     def league_rates(self):
         rates = self.test.league.map(self.train.groupby("league").result.mean())
         return rates.fillna(self.constant), int(rates.isna().sum())
+
+
+def market_probability(frame):
+    prices = frame[["B365H", "B365D", "B365A"]].to_numpy(float)
+    if not np.isfinite(prices).all() or (prices <= 1).any():
+        raise ValueError("Require complete decimal prices above 1")
+    implied = 1 / prices
+    return implied[:, 1] / implied.sum(axis=1)

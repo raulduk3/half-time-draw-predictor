@@ -75,3 +75,10 @@ class InputTests(unittest.TestCase):
         rates, missing = ev.prepare(train, val, test, ["A"]).league_rates()
         np.testing.assert_array_equal(rates, [.5, .5, 0, .25])
         self.assertEqual(missing, 1)
+
+    def test_market_probability_matches_reciprocal_odds(self):
+        prices = pd.DataFrame({"B365H": [2, 3], "B365D": [4, 3], "B365A": [4, 3]})
+        np.testing.assert_allclose(ev.market_probability(prices), [.25, 1/3])
+        prices.loc[1, "B365H"] = 1
+        with self.assertRaises(ValueError):
+            ev.market_probability(prices)
