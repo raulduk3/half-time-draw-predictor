@@ -103,3 +103,43 @@ class CleanMatchTests(unittest.TestCase):
                     7: "invalid_proxy_flag", 8: "invalid_identity",
                 })
                 pd.testing.assert_frame_equal(nullable, original)
+
+    def test_candidate_periods_have_disjoint_dates(self):
+        rows = [self.fixture(day) for day in [
+            "2018-08-18 23:59", "2018-08-19 00:00", "2018-08-19 20:00",
+            "2022-04-29", "2022-04-30 00:00", "2022-04-30 20:00", "2022-05-01",
+        ]]
+        frame = pd.DataFrame(rows, index=[20, 22, 24, 26, 28, 30, 32])
+        original = frame.copy(deep=True)
+        train, validation, test = strict_periods(frame, "2018-08-19", "2022-04-30")
+        self.assertEqual(train.index.tolist(), [20])
+        self.assertEqual(validation.index.tolist(), [22, 24, 26])
+        self.assertEqual(test.index.tolist(), [28, 30, 32])
+        date_sets = [set(pd.to_datetime(part["Date"], format="mixed").dt.normalize())
+                     for part in (train, validation, test)]
+        self.assertFalse(date_sets[0] & date_sets[1])
+        self.assertFalse(date_sets[1] & date_sets[2])
+        self.assertEqual(sum(map(len, (train, validation, test))), len(frame))
+        pd.testing.assert_frame_equal(frame, original)
+
+        # Later results, invalid later prices, and same-date test conflicts never
+        # enter the independent train-period clean operation.
+        changed = frame.copy(deep=True)
+        changed.loc[changed.index[1:], "y_ht_draw"] = 0
+        changed.loc[changed.index[1:], "B365H"] = np.nan
+        changed = pd.concat([changed, changed.iloc[[4]].assign(league="E1")])
+        later_train, _, later_test = strict_periods(changed, "2018-08-19", "2022-04-30")
+        first_clean, _ = clean_matches(train)
+        later_clean, _ = clean_matches(later_train)
+        pd.testing.assert_frame_equal(first_clean, later_clean)
+        self.assertEqual(later_test.index.tolist(), [28, 30, 32, 28])
+        for boundaries in [("bad-date", "2022-04-30"), ("2022-04-30", "2018-08-19"),
+                           ("2022-04-30", "2022-04-30")]:
+            with self.assertRaises(ValueError):
+                strict_periods(frame, *boundaries)
+        with self.assertRaises(ValueError):
+            strict_periods(frame.assign(Date="bad-date"), "2018-08-19", "2022-04-30")
+
+
+if __name__ == "__main__":
+    unittest.main()

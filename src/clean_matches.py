@@ -107,3 +107,30 @@ def clean_matches(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     rejected = frame.iloc[np.flatnonzero(~keep)].copy()
     rejected["reason"] = reasons.loc[~keep].to_numpy()
     return accepted, rejected
+
+
+def strict_periods(
+    frame: pd.DataFrame, validation_start, test_start,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Split by calendar date without reading outcomes or moving test rows.
+
+    Train ends before validation_start. Validation ends before test_start. All
+    rows on either boundary belong to the later period. Preserve source order,
+    source columns and index labels. Fail on invalid dates instead of silently
+    losing rows. The caller owns the reconstruction of the reference test set;
+    this helper does not replace that reference with a new positional split.
+    """
+    if "Date" not in frame:
+        raise ValueError("Missing match column: Date")
+    bounds = _dates(pd.Series([validation_start, test_start]))
+    if bounds.isna().any() or bounds.iloc[0] >= bounds.iloc[1]:
+        raise ValueError("Period boundaries must be valid, increasing dates")
+    dates = _dates(frame["Date"])
+    if dates.isna().any():
+        raise ValueError("Period rows must have valid dates")
+    validation_start, test_start = bounds.iloc[0], bounds.iloc[1]
+    return (
+        frame.loc[dates < validation_start].copy(),
+        frame.loc[(dates >= validation_start) & (dates < test_start)].copy(),
+        frame.loc[dates >= test_start].copy(),
+    )
