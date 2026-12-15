@@ -65,3 +65,26 @@ Example, not part of the specification:
 - `normalized_draw_prob` divides the reciprocal of the draw odds by the sum of the three reciprocals.
 - `V4Predictor.predict` calibrates the estimate of each model, subtracts the estimate of model B from the estimate of model A, and rounds only the values of the result.
 - `edge` is the same subtraction for the training script.
+
+## 2. Scan and picks
+
+#### SDD-2.1 Fixture sources
+<!-- id: SDD-2.1 | implements: SRS-SC-01, SRS-SC-02, SRS-SC-03, SRS-SC-04, SRS-SC-05 | code: src/scan_v4.py | tests: tests/test_scan.py -->
+
+- `fetch_fdco_fixtures` downloads the fixture feed, and `load_fixtures_from_csv` reads a file of the user. The two use `_read_fixtures`.
+- `_read_fixtures` reads the text as UTF-8 and then as Latin-1, leaves out a row with a bad date or a past date, and compares the kickoff of a fixture of today with the time of the zone `Europe/London`.
+- `_odds` gives the three odds of the first bookmaker whose three values are finite.
+- `main` adds `DEMO_FIXTURES` only with the option `--demo`, and it prints a download error to the error output.
+
+#### SDD-2.2 Filter and half-time odds
+<!-- id: SDD-2.2 | implements: SRS-SC-06, SRS-SC-07 | code: src/scan_v4.py | tests: tests/test_scan.py -->
+
+- `main` keeps a result whose difference is the value of `--min-edge` or more; the default is 0. The option `--show-pass` keeps each result.
+- `_enrich_with_ht_odds` asks the odds service only when the variable `ODDS_API_KEY` is set. It adds the half-time odds to each fixture that it can match, and a failure of the service leaves the results as they are.
+
+#### SDD-2.3 Picks report
+<!-- id: SDD-2.3 | implements: SRS-SC-08 | code: src/picks.py | tests: tests/test_scan.py -->
+
+- `build_picks_report` scans the feed, keeps the results above its minimum difference (default 0.01) and adds a context to each one.
+- The context holds the statistics of the league, the five last results of each team and the previous meetings of the two teams.
+- The report has no value that JSON cannot hold.

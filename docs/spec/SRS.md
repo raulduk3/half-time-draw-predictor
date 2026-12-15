@@ -105,3 +105,58 @@ No system requirements yet. The first changes that the owner accepts add them he
 
 - Behavior: the difference is the estimate from the odds minus the estimate from the team statistics. The result gives each estimate with four decimal places.
 - Verified by: a test with two estimates whose rounded difference is not the difference of the rounded estimates.
+
+## SC. Scan and picks
+<!-- section: SRS-SC | sys: SYS-PR-01 -->
+
+**SC-01.** The scanner MUST read from the fixture feed only the fixtures that start after the present time.
+<!-- id: SRS-SC-01 | sdd: SDD-2.1 -->
+
+- Behavior: a fixture of a past date is left out. For a fixture of today with a kickoff time, the scanner compares the kickoff with the time in the United Kingdom.
+- Behavior: a row with a date that the scanner cannot read is left out. The division and the referee of a row stay with the fixture.
+- Verified by: a test with four rows of one day and a fixed clock.
+
+**SC-02.** The scanner MUST take the three odds of a fixture from one bookmaker that gives all three.
+<!-- id: SRS-SC-02 | sdd: SDD-2.1 -->
+
+- Behavior: a fixture with no complete set of finite odds from one bookmaker is left out. The scanner accepts a feed in UTF-8 or in Latin-1.
+- Verified by: a test with rows that have a set with a gap, a set with an infinite value and one complete set.
+
+**SC-03.** When the download of the fixture feed fails, the scanner MUST give an empty result and write the error to the error output.
+<!-- id: SRS-SC-03 | sdd: SDD-2.1 -->
+
+- Observable: in the JSON form the output is an empty list. No example match is in the output.
+- Verified by: a test with a download that fails.
+
+**SC-04.** When the user gives a fixtures file, the scanner MUST read the fixtures from that file and leave out each past date.
+<!-- id: SRS-SC-04 | sdd: SDD-2.1 -->
+
+- Behavior: the date column is optional and has the form year-month-day or day/month/year. A fixture with no date gets the date of today.
+- Observable: in the JSON form each date is a text in the form year-month-day.
+- Verified by: a test with a file that has one past date and one later date.
+
+**SC-05.** With the demo option, the scanner MUST use its five example matches and call no service.
+<!-- id: SRS-SC-05 | sdd: SDD-2.1 -->
+
+- Behavior: the example matches are in the output only with this option. The filters of the scanner apply to them.
+- Verified by: a test that fails on each call of the odds service.
+
+**SC-06.** The scanner MUST show only the fixtures whose difference is equal to the minimum difference or more.
+<!-- id: SRS-SC-06 | sdd: SDD-2.2 -->
+
+- Behavior: the default minimum is zero. One option sets the minimum, and one option shows each fixture, also with a negative difference.
+- Verified by: a test with a minimum of 1, which gives an empty result, in the JSON form and in the text form.
+
+**SC-07.** When the odds service fails, the scanner MUST still give the prediction of each fixture.
+<!-- id: SRS-SC-07 | sdd: SDD-2.2 -->
+
+- Behavior: the scanner asks the odds service only when the key of the service is in the environment. It adds the half-time odds to each matched fixture. The inputs of the models do not change.
+- On failure: the error goes to the error output.
+- Verified by: a test with a service that fails.
+
+**SC-08.** The picks report MUST add the league statistics, the five last results of each team and the previous meetings to each pick.
+<!-- id: SRS-SC-08 | sdd: SDD-2.3 -->
+
+- Behavior: the report holds the fixtures of the feed whose difference is its minimum or more. Its default minimum is 0.01.
+- Observable: the report has no value that the JSON form cannot hold.
+- Verified by: a test that builds the report for one fixture of the feed.
