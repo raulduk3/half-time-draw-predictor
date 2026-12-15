@@ -229,6 +229,14 @@ class FeatureTimeTests(unittest.TestCase):
             _quiet(elo.fit, matches)
         return elo._make_features(*make_features.call_args.args)
 
+    def test_elo_ratings_use_only_previous_matches(self):
+        matches = _short_history(same_day=False)
+        changed = matches.copy()
+        changed.loc[5, ["HTHG", "HTAG"]] = [0, 9]
+        original, perturbed = self._rating_inputs(matches), self._rating_inputs(changed)
+        np.testing.assert_array_equal(original[:6], perturbed[:6])
+        self.assertFalse(np.array_equal(original[6:], perturbed[6:]))
+
 
 if __name__ == "__main__":
     unittest.main()
