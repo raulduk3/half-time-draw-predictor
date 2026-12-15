@@ -15,3 +15,16 @@ class BacktestTests(unittest.TestCase):
                 bt.stakes([.5], [odds])
         with self.assertRaises(ValueError):
             bt.stakes([.2, .8], [2.])
+
+    def test_half_time_settlement_matches_hand_examples(self):
+        rows = pd.DataFrame({"event_id": list("abcd"), "commence_time": ["2024-01-01"] * 4,
+                             "HTHG": [0, 1, 1, np.nan], "HTAG": [0, 0, 1, 0],
+                             "FTHG": [1, 1, 3, 1], "FTAG": [0, 1, 2, 1],
+                             "ht_draw_pinnacle": [2.5, 3, 2, 2], "forecast": [.5, .6, .4, .8]})
+        settled = bt.settle(rows, "forecast")
+        self.assertEqual(settled.event_id.tolist(), list("abc"))
+        self.assertEqual(settled.stake.tolist(), [1, 1, 0])
+        np.testing.assert_allclose(settled.net, [1.5, -1., 0.])
+        np.testing.assert_allclose(settled.stress, [1.47, -1., 0.])
+        with self.assertRaises(ValueError):
+            bt.settle(pd.concat([rows, rows]), "forecast")

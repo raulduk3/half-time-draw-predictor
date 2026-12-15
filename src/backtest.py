@@ -16,3 +16,20 @@ def stakes(probabilities, draw_prices):
     if not (np.isfinite(prices) & (prices > 1)).all():
         raise ValueError("Invalid half-time draw price")
     return (p * prices > 1).astype(int)
+
+
+def settle(rows, forecast):
+    """Keep decisions fixed in the lower-payout scenario. Exclude unsettled matches."""
+    if rows.event_id.isna().any() or rows.event_id.duplicated().any():
+        raise ValueError("Require unique event identifiers")
+    prices = rows.ht_draw_pinnacle
+    stake = stakes(rows[forecast], prices)
+    half = rows[["HTHG", "HTAG"]]
+    complete = (np.isfinite(half) & (half >= 0) & (half % 1 == 0)).all(axis=1)
+    result = rows[["event_id", "commence_time", "ht_draw_pinnacle"]].copy()
+    result["forecast"] = rows[forecast]
+    result["stake"] = stake
+    result["draw"] = rows.HTHG.eq(rows.HTAG)
+    result["net"] = stake * np.where(result.draw, prices - 1, -1.)
+    result["stress"] = stake * np.where(result.draw, (prices - 1) * .98, -1.)
+    return result.loc[complete].reset_index(drop=True)
