@@ -42,6 +42,10 @@ class InputTests(unittest.TestCase):
             ev.prepare(train, val, test.drop(columns="B"), ["A", "B"])
         with self.assertRaises(ValueError):
             ev.prepare(train, val, test, ["result"])
+        with self.assertRaises(ValueError):
+            ev.prepare(train, val, test.assign(date=0), ["A"])
+        with self.assertRaises(ValueError):
+            ev.prepare(train, val, test, "AB")
 
 
     def test_partitions_reject_shared_matches_and_flag_shared_dates(self):

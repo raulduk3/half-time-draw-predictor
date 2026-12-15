@@ -1,6 +1,10 @@
 """Offline paired evaluation of half-time draw probabilities.
 
 Run from the project root with python -m src.evaluate --help.
+Input CSV columns: split, match, date, league, result, season (optional), market,
+and a column for each named model. Use train, validation and test for split.
+Use 1 for a half-time draw and 0 otherwise. Supply normalized full-time draw
+probabilities on validation and test rows, and model probabilities on test rows.
 """
 
 import argparse
@@ -30,6 +34,8 @@ def _validate(frame, probabilities):
         data[key] = text
     if data.match.duplicated().any():
         raise ValueError("Duplicate match identifier")
+    if pd.api.types.is_numeric_dtype(data.date):
+        raise ValueError("Supply calendar dates instead of numeric timestamps")
     data["date"] = pd.to_datetime(data.date, errors="coerce").dt.normalize()
     if data.date.isna().any() or not data.result.isin([0, 1]).all():
         raise ValueError("Dates must be valid and results must be binary")
@@ -45,7 +51,8 @@ def _validate(frame, probabilities):
 def prepare(train, validation, test, models):
     """Validate the three partitions before any forecast can use their rows."""
     reserved = {*KEYS, *BASELINES, "season", "market", "split"}
-    if not models or len(set(models)) != len(models) or reserved.intersection(models):
+    if (not models or isinstance(models, str) or len(set(models)) != len(models)
+            or reserved.intersection(models) or any(not name.strip() for name in models)):
         raise ValueError("Supply unique model names distinct from the input fields and baselines")
     train = _validate(train, [])
     validation = _validate(validation, ["market"])
