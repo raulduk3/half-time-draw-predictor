@@ -339,6 +339,31 @@ class _StoredRules:
         self.finish(counts, [f"{name}: {value}" for name, value in counts.items()
                              if name in ("wrong_labels", "missing_observed_labels", "labels_without_actual_half_time_scores") and value])
 
+    # Both files differ in 229 home_gf_r5 and 233 league rate values, among others.
+    @_fails_for('Bundled', 'Local')
+    def test_stored_features_match_prior_history(self):
+        expected = _prior_features(self.relative)
+        eligible = ~self.frame.get("ft_only", pd.Series(False, index=self.frame.index)).fillna(False).eq(True).to_numpy()
+        mismatch, checked, samples = {}, {}, {}
+        for column, values in expected.items():
+            if column not in self.frame:
+                continue
+            actual = self.frame[column].to_numpy(float)
+            bad = eligible & ~np.isclose(actual, values, rtol=1e-8, atol=1e-8, equal_nan=True)
+            checked[column] = {"rows": int(eligible.sum()), "stored_nonmissing": int(np.isfinite(actual[eligible]).sum()),
+                               "recomputed_nonmissing": int(np.isfinite(values[eligible]).sum())}
+            if bad.any():
+                mismatch[column] = int(bad.sum())
+                index = np.flatnonzero(bad)[0]
+                samples[column] = {"row": int(index), "stored": actual[index], "expected": values[index]}
+        self.assertTrue(checked, "No stored history features to compare")
+        self.finish({"checked_columns": checked, "mismatch_counts": mismatch, "first_differences": samples,
+                     "excluded_full_time_only_rows": int((~eligible).sum()),
+                     "order": "Date ascending; stored row order for prior ties; current date excluded; last five matches at both venues",
+                     "league_cutoff": "strictly before match date minus 30 days; at least 50 observed labels",
+                     "unavailable_features": "expected goals and fitted submodel states are outside this stored-feature rule"},
+                    [f"{column}: {number} prior-history differences" for column, number in mismatch.items()])
+
 
 def _stored_case(name, relative):
     # Wrap the method so expectedFailure cannot affect another dataset.
