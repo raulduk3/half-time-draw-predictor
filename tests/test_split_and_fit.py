@@ -63,6 +63,19 @@ class PartitionTests(unittest.TestCase):
                                  api_draw_mean=3., api_draw_sharp=3., n_bookmakers=4)
         self.assertEqual(steps.select_model_b_features(frame), ["home_gf_r5"])
 
+    def test_medians_use_training_rows_only(self):
+        self.assertEqual(script_calls("steps.training_medians"),
+                         [("train_df", "MODEL_A_FEATURES", "model_b_features")])
+        for extreme in (-1e6, 1e6):
+            frame = self.rows.copy()
+            frame.loc[28:, ["home_gf_r5", "log_draw_odds"]] = extreme
+            frame.loc[0, ["home_gf_r5", "log_draw_odds"]] = np.nan
+            train, _, _ = steps.split_rows(frame)
+            a, b = steps.training_medians(train, ["log_draw_odds"], ["home_gf_r5", "away_xg_r5"])
+            self.assertEqual(a, {"log_draw_odds": 14.})
+            self.assertEqual(b, {"home_gf_r5": 24., "away_xg_r5": 0.})
+            np.testing.assert_array_equal(steps.build_X(train.iloc[:1], list(b), b), [[24., 0.]])
+
 
 class FitTests(unittest.TestCase):
     def setUp(self):
