@@ -415,6 +415,18 @@ class ReportedMetadata(unittest.TestCase):
     def test_reported_validation_test_dates_are_disjoint(self):
         self.assertLess(self.summary["val_period"].split()[-1], self.summary["test_period"].split()[0])
 
+    # The named V3 file is absent. The manifest names V2 and dataset_path selects current.
+    @unittest.expectedFailure
+    def test_reported_dataset_is_available_and_identifiable(self):
+        from src.history import dataset_path
+
+        named = self.summary["dataset"]
+        manifest = _read_json("models/v4/v4_paths.json")["mega_dataset"]
+        selected = str(dataset_path())
+        _evidence(named=named, available=(ROOT / named).is_file(), manifest=manifest, selected=selected)
+        self.assertTrue((ROOT / named).is_file(), f"Missing {named}, manifest {manifest}, selected {selected}")
+        self.assertEqual((manifest, selected), (named, named))
+
 
 class ReferenceReplay(unittest.TestCase):
     """Replay saved artifacts. Never fit a model or persist the reconstructed history."""
