@@ -42,3 +42,19 @@ class BacktestTests(unittest.TestCase):
         self.assertAlmostEqual(totals["stress"][0], .45)
         self.assertEqual(totals["drawdown"].tolist(), [2., 0.])
         self.assertTrue(np.isnan(totals["return"][1]))
+
+    def test_paired_date_bootstrap_preserves_bet_groups(self):
+        market = pd.DataFrame({"event_id": ["a", "b", "c"],
+                               "commence_time": ["2023-01-01", "2023-01-01", "2023-01-02"],
+                               "stake": [1, 1, 0], "net": [1., -1., 0.], "stress": [.98, -1., 0.]})
+        model = market.assign(net=[2., -1., 0.], stress=[1.96, -1., 0.])
+        # Sample the first day twice, then the last day twice.
+        results = bt.paired({"Market": market, "D": model}, np.array([[0, 0], [1, 1]]))
+        self.assertEqual(results["D"]["stake"].value, 2)
+        self.assertAlmostEqual(results["D"]["net_delta"].value, 1.)
+        self.assertAlmostEqual(results["D"]["net_delta"].low, .05)
+        self.assertAlmostEqual(results["D"]["net_delta"].high, 1.95)
+        self.assertAlmostEqual(results["D"]["return_delta"].value, .5)
+        self.assertEqual(results["D"]["return_delta"].valid, 1)
+        with self.assertRaises(ValueError):
+            bt.paired({"Market": market, "D": model.iloc[:-1]}, np.array([[0, 1]]))

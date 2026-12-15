@@ -55,3 +55,24 @@ def totals(days, indices):
         "drawdown": (high - curve).max(axis=1),
         "stress": days.stress.to_numpy()[indices].sum(axis=1),
     }
+
+
+def paired(ledgers, draws=None, *, repeats=2000, seed=42):
+    """Bootstrap entire dates, with the same ordered blocks for every forecast."""
+    reference = ledgers["Market"]
+    if reference.empty:
+        raise ValueError("No settled fixtures")
+    n = len(daily(reference))
+    if draws is None:
+        draws = np.random.default_rng(seed).integers(0, n, size=(repeats, n))
+    indices = np.vstack([np.arange(n), draws])
+    stats = {}
+    for name, ledger in ledgers.items():
+        keys = ["event_id", "commence_time"]
+        if not ledger[keys].equals(reference[keys]):
+            raise ValueError("Unpaired dates or events")
+        stats[name] = totals(daily(ledger), indices)
+    for values in stats.values():
+        for key in ("net", "return"):
+            values[key + "_delta"] = values[key] - stats["Market"][key]
+    return {name: {k: interval(v) for k, v in values.items()} for name, values in stats.items()}
