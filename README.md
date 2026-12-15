@@ -4,6 +4,24 @@ Estimate the probability that a soccer match will be level at half-time. The pre
 
 The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
 
+## Offline evidence
+
+Read the [audit](docs/TRUTH.md) and the [comparison with three baselines](docs/EVALUATION.md).
+The [candidate report](docs/STAGE3.md) separates probability accuracy from a hypothetical replay at recorded half-time prices.
+The four experimental forecasts do not change the V4 predictor.
+
+From the project root, use this command to read the saved experiment and verify its checksums.
+
+```bash
+source .venv/bin/activate && python -m src.experiments report
+```
+
+The local files under `models/experiments/` stay outside Git.
+For a fresh experiment, follow the commands in the candidate report in order.
+The replay needs the local 2025/26 files under `data/raw_all/*/2526.csv` to verify missing source flags.
+Git excludes those files. The first two commands refuse to overwrite an existing selection or replay.
+Keep the original experiment intact. Use the report command for repeat analyses.
+
 ## Run the predictor
 
 Use Python 3.12. Run all commands from the project root. The repository includes the V4 models and historical results.

@@ -12,7 +12,30 @@ The same baselines led after exclusion of the shared test date. Both comparison 
 
 This replay uses the saved V4 models and the reconstructed training inputs. It measures historical probability estimates only. The original V3 file is absent. The default predictor uses different inputs. See [Stage 1 evidence](TRUTH.md) for the feature and split limitations.
 
-## Method
+## Stage 3 candidates
+
+Validation selected candidate D. No candidate beat the calibrated market across the full test period.
+Candidate D showed no difference on any probability metric. A, B and C had worse Brier scores and log loss.
+No candidate showed an AUC difference. The results held after exclusion of the shared date.
+Candidate names below refer to the new experiments. The V4 models above retain their original names.
+
+| Forecast | AUC | Brier | Log loss | Brier difference from market (95% interval) |
+| --- | --- | --- | --- | --- |
+| Calibrated market | 0.556389 | 0.238898 | 0.670563 | Reference |
+| Candidate A, logistic curve | 0.556372 | 0.239117 | 0.671012 | +0.000219 [0.000074, 0.000365] |
+| Candidate B, league adjustment | 0.555282 | 0.239134 | 0.671067 | +0.000236 [0.000043, 0.000437] |
+| Candidate C, favorite strength | 0.553489 | 0.239303 | 0.671426 | +0.000404 [0.000185, 0.000625] |
+| Candidate D, two-part forecast | 0.555221 | 0.239040 | 0.670866 | +0.000142 [−0.000065, 0.000357] |
+
+The separate replay used 723 fixtures with paired Pinnacle prices before kickoff.
+Candidate D lost 5.14 hypothetical units on 235 bets. Its return was −2.187% with a 95% interval from −18.016% to +14.276%.
+All candidate return differences from the market included zero in their intervals.
+Every rule had a negative total when the net payout on wins fell by 2%.
+
+See [the experiment report](STAGE3.md) for the data checks, selection, fixed stake rule and all group results.
+Reproduce these rows from the saved forecasts with `source .venv/bin/activate && python -m src.experiments report`.
+
+## Stage 2 method
 
 Reproduce the tables from the project root.
 
