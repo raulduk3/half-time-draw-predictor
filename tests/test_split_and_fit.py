@@ -41,6 +41,20 @@ class PartitionTests(unittest.TestCase):
     def test_test_period_starts_after_validation_ends(self):
         self.assertLess(self.val.Date.max(), self.test.Date.min())
 
+    # Changing only test rows added home_gf_r5 to Model B.
+    @unittest.expectedFailure
+    def test_feature_selection_excludes_test_rows(self):
+        def selected(frame):
+            train, _, _ = steps.split_rows(frame)
+            return (steps.select_market_features(train, steps.MODEL_A_FEATURES),
+                    steps.select_model_b_features(frame))
+
+        self.rows.loc[20:, "home_gf_r5"] = np.nan
+        changed = self.rows.copy()
+        changed.loc[self.test.index, "home_gf_r5"] = 9.
+        changed.loc[self.test.index, "log_ps_draw"] = 9.
+        self.assertEqual(selected(self.rows), selected(changed))
+
 
 class FitTests(unittest.TestCase):
     def setUp(self):
