@@ -1,0 +1,51 @@
+"""Offline paired evaluation of half-time draw probabilities.
+
+Run from the project root with python -m src.evaluate --help.
+"""
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import shlex
+import sys
+
+import numpy as np
+import pandas as pd
+from sklearn.isotonic import IsotonicRegression
+
+
+BASELINES = ("Constant", "League", "Market")
+KEYS = ("match", "date", "league", "result")
+
+
+def _validate(frame, probabilities):
+    required = {*KEYS, *probabilities}
+    if frame.empty or not frame.columns.is_unique or not required.issubset(frame):
+        raise ValueError(f"Expected a nonempty table with unique columns {sorted(required)}")
+    data = frame.copy().reset_index(drop=True)
+    for key in ("match", "league"):
+        text = data[key].astype("string").str.strip()
+        if text.isna().any() or text.eq("").any():
+            raise ValueError(f"Missing {key}")
+        data[key] = text
+    if data.match.duplicated().any():
+        raise ValueError("Duplicate match identifier")
+    data["date"] = pd.to_datetime(data.date, errors="coerce").dt.normalize()
+    if data.date.isna().any() or not data.result.isin([0, 1]).all():
+        raise ValueError("Dates must be valid and results must be binary")
+    data["result"] = data.result.astype(int)
+    for name in probabilities:
+        p = pd.to_numeric(data[name], errors="coerce")
+        if p.isna().any() or not p.between(0, 1).all():
+            raise ValueError(f"Missing or invalid probability in {name}")
+        data[name] = p.astype(float)
+    return data
+
+
+def prepare(train, validation, test, models):
+    """Validate the three partitions before any forecast can use their rows."""
+    reserved = {*KEYS, *BASELINES, "season", "market", "split"}
+    if not models or len(set(models)) != len(models) or reserved.intersection(models):
+        raise ValueError("Supply unique model names distinct from the input fields and baselines")
+    return (_validate(train, []), _validate(validation, ["market"]),
+            _validate(test, ["market", *models]))
