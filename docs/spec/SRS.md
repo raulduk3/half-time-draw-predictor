@@ -1,0 +1,107 @@
+# Software Requirements Specification
+
+This is a requirements specification. It holds no design and no decision.
+
+## Document control
+
+| Field               | Value                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Product             | Name of the software.                                                                                                                |
+| Target version      | The release this document describes.                                                                                                 |
+| Scope               | What the software covers and what it does not.                                                                                       |
+| Authority           | This document decides what the software does. Where code and this document disagree, one is wrong; say which, with evidence.         |
+| Companion documents | [SDD.md](SDD.md) states how each requirement is met.                                                                                 |
+| Change control      | Only the owner's word changes a sentence. A change edits the exact lines. Git records the change. No decision record is written.     |
+
+## Normative language
+
+- `MUST` states a requirement.
+- `MUST NOT` states a prohibition.
+- Only the capitals make a requirement, and they occur only in a requirement sentence. A proposal that is not decided does not appear here. It is a question for the owner, or a task for the person who answers it.
+
+## Conventions
+
+- The first chapter holds the system requirements: what the whole system is and does. Each is a `**XX-nn.**` line with the comment `<!-- id: SYS-XX-nn -->`.
+- Each other section names one system requirement as its owner, in a comment below its heading: `<!-- section: SRS-2 | sys: SYS-XX-nn -->`.
+- Each requirement is one sentence on a `**XX-nn.**` line: a two-letter area code and a two-digit number. The sentence has `MUST` or `MUST NOT` one time, and it has 25 words or less.
+- A trace comment follows it: `<!-- id: SRS-XX-nn | sdd: SDD-x.y.z -->`. The SDD item that it names also names the requirement.
+- Bullets follow the trace comment. Use only these parts: `Actor`, `Behavior`, `Observable`, `On failure`, `Verified by` and `Limits`. `Verified by` is necessary.
+- A requirement names no file, no function and no table. Those names belong to the SDD.
+- The document holds no status. An item with a known gap cites the task in `docs/tasks/` (or the issue) that carries the work: `gap: #N` in its trace comment.
+
+Example, not part of the specification:
+
+```text
+**XX-01.** When a request carries no credential, the service MUST reject the request.
+<!-- id: SRS-XX-01 | sdd: SDD-1.1.1 | gap: #12 -->
+
+- Actor: a client that sends a request.
+- Behavior: the service rejects the request before any work is done.
+- Observable: the response status is 401 and the body names the missing credential.
+- On failure: the rejection is logged once with the request id.
+- Verified by: a test that sends a request with no credential and checks the response.
+- Limits: the rejection is returned within 100 ms.
+```
+
+## 1. System requirements
+
+No system requirements yet. The first changes that the owner accepts add them here.
+
+**PR-01.** The predictor MUST estimate the probability of a level score at half-time from full-time odds and from team statistics.
+<!-- id: SYS-PR-01 -->
+
+**EV-01.** The evaluation MUST compare each forecast with the baselines on the same matches and state the uncertainty of each difference.
+<!-- id: SYS-EV-01 -->
+
+**EX-01.** An experiment MUST freeze each choice on validation matches before it replays the test matches.
+<!-- id: SYS-EX-01 -->
+
+**BT-01.** A replay of stakes MUST use only verified half-time prices from before the kickoff.
+<!-- id: SYS-BT-01 -->
+
+**DA-01.** The form, the rolling statistics and the match history of a fixture MUST use only results from before the date of the fixture.
+<!-- id: SYS-DA-01 -->
+
+## PR. Prediction
+<!-- section: SRS-PR | sys: SYS-PR-01 -->
+
+**PR-02.** When the predictor starts, the predictor MUST load the saved models and the newest match history of the machine.
+<!-- id: SRS-PR-02 | sdd: SDD-1.1 -->
+
+- Actor: a person or a script that starts a prediction, a scan or a picks report.
+- Behavior: the history is the file of the local update. With no local update it is the dataset with expected goals, and then the supplied history.
+- On failure: with no paths file of the models, the predictor stops and names the training command.
+- Verified by: a test that loads the supplied models and reads the form of two teams.
+
+**PR-03.** The predictor MUST compute the form of a team from the five last matches of that team before the date of the fixture.
+<!-- id: SRS-PR-03 | sdd: SDD-1.1 -->
+
+- Behavior: the form holds the mean half-time goals for and against, the days since the last match and the mean of each match statistic. A home team and an away team get separate names for their values.
+- Behavior: a match on the date of the fixture or after it is not used.
+- Verified by: a test that reads the form of a home team and an away team; a test that gives a history with later results and compares the form.
+
+**PR-04.** When a fixture has no value for a feature, the predictor MUST use the median of that feature in the training data.
+<!-- id: SRS-PR-04 | sdd: SDD-1.1 -->
+
+- Behavior: this applies to each of the two models. A feature with no median gets the value zero.
+- Verified by: a read of the code. No test proves this rule.
+
+**PR-05.** When a team name is not a stored name, the predictor MUST use the stored name that is the nearest match.
+<!-- id: SRS-PR-05 | sdd: SDD-1.2 -->
+
+- Behavior: a name with a club suffix matches the stored name without it, when one stored name is equal to the rest.
+- On failure: with no stored name near enough, the team has no form, and its features get the medians.
+- Verified by: a test with two names that have a club suffix.
+
+**PR-06.** The market estimate MUST be the reciprocal of the full-time draw odds, divided by the sum of the three reciprocals.
+<!-- id: SRS-PR-06 | sdd: SDD-1.3 -->
+
+- Behavior: the three odds are the full-time odds for the home win, the draw and the away win. The three shares add to one.
+- On failure: the predictor refuses odds that are not finite or not greater than 1.
+- Verified by: a test that adds the three shares; a test with hand values.
+
+**PR-07.** The predictor MUST report the difference between its two calibrated estimates, computed before it rounds the estimates.
+<!-- id: SRS-PR-07 | sdd: SDD-1.3 -->
+
+- Behavior: the difference is the estimate from the odds minus the estimate from the team statistics. The result gives each estimate with four decimal places.
+- Verified by: a test with two estimates whose rounded difference is not the difference of the rounded estimates.
