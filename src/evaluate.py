@@ -116,3 +116,9 @@ def auc(negative, positive):
 def brier(p, negative, positive):
     errors = negative * p**2 + positive * (1 - p)**2
     return errors.sum(axis=1) / (negative + positive).sum(axis=1)
+
+
+def log_loss(p, negative, positive):
+    clipped = np.clip(p, 1e-15, 1 - 1e-15)
+    losses = -negative * np.log1p(-clipped) - positive * np.log(clipped)
+    return losses.sum(axis=1) / (negative + positive).sum(axis=1)

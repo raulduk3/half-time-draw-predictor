@@ -116,3 +116,11 @@ class MetricTests(unittest.TestCase):
     def test_brier_matches_mean_squared_errors(self):
         score = ev.brier(np.array([.3, .6, .9]), np.array([[1, 1, 0]]), np.array([[1, 0, 1]]))
         self.assertAlmostEqual(score[0], (.09 + .36 + .49 + .01) / 4)
+
+    def test_log_loss_matches_hand_likelihood_and_endpoints(self):
+        p = np.array([0., .25, .75, 1.])
+        negative, positive = np.array([[1, 1, 0, 1]]), np.array([[1, 0, 1, 1]])
+        upper = 1 - 1e-15
+        total = math.log(1e-15) + math.log(1 - upper) + 2 * math.log(upper) + 2 * math.log(.75)
+        self.assertAlmostEqual(ev.log_loss(p, negative, positive)[0], -total / 6)
+        np.testing.assert_array_equal(p, [0., .25, .75, 1.])
