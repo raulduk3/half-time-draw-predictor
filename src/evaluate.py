@@ -233,3 +233,17 @@ def verdict(estimate, metric):
     if estimate.low <= 0 <= estimate.high:
         return "no difference shown"
     return "better" if (estimate.low > 0) == (metric == "AUC") else "worse"
+
+
+def bootstrap(frame, names, repeats, rng):
+    if repeats < 1:
+        raise ValueError("Require at least one bootstrap replicate")
+    n = len(frame)
+
+    def batches():
+        yield np.arange(n)[None, :]
+        batch_size = max(1, min(256, 1_000_000 // n))
+        for start in range(0, repeats, batch_size):
+            yield rng.integers(0, n, size=(min(batch_size, repeats - start), n))
+
+    return score_samples(frame, names, batches())

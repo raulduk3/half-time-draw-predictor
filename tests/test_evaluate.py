@@ -236,3 +236,14 @@ class IntervalTests(unittest.TestCase):
         self.assertEqual(ev.verdict(lower, "Log loss"), "better")
         self.assertEqual(ev.verdict(lower, "AUC"), "worse")
         self.assertEqual(ev.verdict(ev.Estimate(.1, np.nan, np.nan, 0), "AUC"), "unavailable")
+
+    def test_fixed_seed_reproduces_paired_results(self):
+        frame, _ = ev.forecasts(ev.prepare(*tables(), ["A", "B"]))
+        one = ev.bootstrap(frame, [*ev.BASELINES, "A", "B"], 100, np.random.default_rng(42))
+        two = ev.bootstrap(frame, ["B", "A", *ev.BASELINES], 100, np.random.default_rng(42))
+        other = ev.bootstrap(frame, ["A"], 100, np.random.default_rng(43))
+        for name in one:
+            for key in one[name]:
+                np.testing.assert_array_equal(one[name][key], two[name][key])
+        self.assertEqual(len(one["A"]["AUC"]), 101)
+        self.assertNotEqual(one["A"]["Brier"].tolist(), other["A"]["Brier"].tolist())
