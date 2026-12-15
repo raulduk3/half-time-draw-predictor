@@ -197,6 +197,7 @@ class TargetTruthTests(unittest.TestCase):
             part["HomeTeam"] = league + " " + part["HomeTeam"]
             part["AwayTeam"] = league + " " + part["AwayTeam"]
             part.loc[4:, ["HTHG", "HTAG"]] = np.nan
+            part.loc[5, "FTAG"] = 3  # Both proxies are non-draws.
             part["ft_only"] = [False] * 4 + [True] * 2
             parts.append(part)
         frame = pd.concat(parts, ignore_index=True)
@@ -218,12 +219,12 @@ class TargetTruthTests(unittest.TestCase):
             expected_home, expected_away = [0, 1, 2, 0], [0, 0, 2, 1]
             if league != "E0":
                 expected_home += [3, 2]
-                expected_away += [4, 2]
+                expected_away += [4, 3]
             np.testing.assert_array_equal(home_scores, expected_home)
             np.testing.assert_array_equal(away_scores, expected_away)
             self.assertEqual(model.ht_scale_, 1.0 if league == "E0" else 0.45)
             self.assertEqual(model.league_, league)
-            self.assertEqual(model.train_draw_rate_, 0.5)
+            self.assertEqual(model.train_draw_rate_, 0.5 if league == "E0" else 2 / 6)
             # Check the scale in the actual draw forecast, including the two
             # Dixon-Coles corrections. The calculation uses no prediction helper.
             home, away = model.teams_[:2]
