@@ -181,3 +181,16 @@ class FitTests(unittest.TestCase):
             model, _ = steps.calibrate(self.val[:, 0], self.v, test[:, 0])
             np.testing.assert_array_equal(model.X_thresholds_, [14, 15, 16])
             np.testing.assert_array_equal(model.y_thresholds_, [0, .5, .5])
+
+    # All three validation IDs (14, 15, 16) entered both operations.
+    @unittest.expectedFailure
+    def test_selection_and_calibration_rows_are_disjoint(self):
+        xgb, _ = self.boosters()
+        selection_ids = xgb[0].kwargs["evals"][0][0].get_data().toarray()[:, 0]
+        self.assertEqual(script_calls("steps.calibrate")[1][:2], ("pb_b_va", "y_val"))
+        _, validation, test = steps.select_model_b(.6, .7, self.val, self.val, self.test, self.test)
+        with patch.object(steps, "IsotonicRegression") as isotonic:
+            isotonic.return_value.predict.return_value = np.full(len(test), .5)
+            steps.calibrate(validation[:, 0], self.v, test[:, 0])
+            calibration_ids = isotonic.return_value.fit.call_args.args[0]
+        self.assertEqual(set(selection_ids).intersection(calibration_ids), set())
