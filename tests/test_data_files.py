@@ -288,6 +288,26 @@ class _StoredRules:
                      "global_bad_dates": int(global_bad.sum()), "league_counts": counts,
                      "unavailable_league_sources": gaps}, failures)
 
+    # Both files have one invalid api_home_mean and two invalid api_away_mean values.
+    @_fails_for('Bundled', 'Local')
+    def test_recorded_odds_are_valid(self):
+        columns = _prices(self.frame)
+        if not columns:
+            self.skipTest(f"No recorded decimal price columns in {self.relative}; only transformed odds remain")
+        missing, invalid = {}, {}
+        for column in columns:
+            values = self.frame[column].to_numpy(float)
+            missing[column] = int(np.isnan(values).sum())
+            bad = ~np.isnan(values) & (~np.isfinite(values) | (values <= 1))
+            if bad.any():
+                invalid[column] = int(bad.sum())
+        prices, source = _triplet(self.frame)
+        complete = np.isfinite(prices).all(axis=1) & (prices > 1).all(axis=1)
+        self.finish({"price_columns": columns, "missing_prices": missing, "invalid_prices": invalid,
+                     "market_triplet": source, "complete_market_rows": int(complete.sum()),
+                     "incomplete_market_rows": int((~complete).sum())},
+                    [f"{column}: {number} invalid prices" for column, number in invalid.items()])
+
 
 def _stored_case(name, relative):
     # Wrap the method so expectedFailure cannot affect another dataset.
