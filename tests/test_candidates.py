@@ -88,6 +88,27 @@ class CandidateTests(unittest.TestCase):
         np.testing.assert_allclose(X.favorite_gap, [.25, .25, 0])
         np.testing.assert_array_equal(X.favorite_direction, [1, -1, 0])
 
+    def test_spline_knots_ignore_held_out_prices(self):
+        train = self.population()
+        held = pd.DataFrame([
+            self.fixture("2021-01-01", B365H=10000, B365D=1.001, B365A=10000),
+            self.fixture("2021-01-02", B365H=1.001, B365D=10000, B365A=10000),
+        ])
+        combined = pd.concat([train, held], ignore_index=True)
+        X = cand.features(combined, train)
+        alone = cand.features(train, train)
+        setting = {"C": 1., "n_knots": 3}
+        first = cand.fit_candidate("C", X.iloc[:len(train)], train, setting)
+        second = cand.fit_candidate("C", alone, train, setting)
+        columns = ["market_draw_logit", "favorite_gap"]
+        first_splines = first.transformer_.named_transformers_["smooth"].bsplines_
+        second_splines = second.transformer_.named_transformers_["smooth"].bsplines_
+        for column, one, two in zip(columns, first_splines, second_splines):
+            np.testing.assert_array_equal(one.t, two.t)
+            self.assertAlmostEqual(one.t[3], alone[column].min())
+            self.assertAlmostEqual(one.t[-4], alone[column].max())
+            self.assertGreater(X.iloc[len(train):][column].max(), alone[column].max())
+
 
 if __name__ == "__main__":
     unittest.main()
