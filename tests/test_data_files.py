@@ -469,6 +469,26 @@ class ReferenceReplay(unittest.TestCase):
         cls.a = p.scaler_a.transform(steps.build_X(cls.test_rows, p.feat_a, p.medians_a))
         cls.b = steps.build_X(cls.test_rows, p.feat_b, p.medians_b)
 
+    def test_reported_partitions_can_be_reconstructed(self):
+        p = self.predictor
+        _evidence(total=self.n_total, rate=self.rate, partitions=self.partitions,
+                  history_rows=len(p.mega_df), with_xg=int(p.mega_df.xg_home.notna().sum()),
+                  a_features=len(p.feat_a), b_features=len(p.feat_b))
+        self.assertEqual(self.n_total, self.summary["n_total"])
+        self.assertEqual(self.rate, self.summary["draw_rate"])
+        for label, details in self.partitions.items():
+            self.assertEqual(details["n"], self.summary["n_" + label])
+            self.assertEqual(details["period"], self.summary[label + "_period"])
+        self.assertEqual(p.feat_a, self.report["model_a"]["features"])
+        self.assertEqual(p.feat_b, self.report["model_b"]["features"])
+        self.assertEqual(p.best_b, self.report["model_b"]["best_model"])
+        self.assertFalse(self.test_rows.duplicated(["league"] + KEY).any())
+        self.assertTrue(self.test_rows[["HTHG", "HTAG"]].notna().all().all())
+        np.testing.assert_array_equal(self.test_y, self.test_rows.HTHG.eq(self.test_rows.HTAG))
+        for name in p.feat_a + p.feat_b:
+            self.assertIn(name, self.test_rows)
+            self.assertTrue(self.test_rows[name].notna().any(), name)
+        self.assertTrue(np.isfinite(self.a).all() and np.isfinite(self.b).all())
 
     def prediction_inputs(self):
         p = self.predictor
