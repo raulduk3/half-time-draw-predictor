@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import shlex
 import sys
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -313,14 +314,26 @@ def load_reference():
     return tables
 
 
+class Comparison(NamedTuple):
+    metric: str
+    model: str
+    winners: list[str]
+    fixed: Estimate
+    reselected: Estimate
+
+
 @dataclass
 class GroupResult:
     name: str
     n: int
     draws: int
-    scores: dict
-    comparisons: list
-    calibration: list
+    scores: dict[str, dict[str, Estimate]]
+    comparisons: list[Comparison]
+    calibration: list[tuple[str, int, int, Estimate, Estimate]]
+
+    def conclusions(self):
+        return [(winners, verdict(fixed, metric), verdict(reselected, metric))
+                for metric, _, winners, fixed, reselected in self.comparisons]
 
 
 def summarize(name, frame, models, repeats, rng):
@@ -338,7 +351,7 @@ def summarize(name, frame, models, repeats, rng):
         winners = best_baselines(samples, metric)
         for model in models:
             fixed, reselected = differences(samples, model, metric)
-            comparisons.append((metric, model, winners, fixed, reselected))
+            comparisons.append(Comparison(metric, model, winners, fixed, reselected))
     return GroupResult(name, len(frame), int(frame.result.sum()), scores, comparisons, bins)
 
 
@@ -426,10 +439,17 @@ def report(result, command, *, reference=False):
     """Format estimates from a single run. Do not select winners from rounded values."""
     full = result.groups[0]
     parts = ["# Half-time draw evaluation", f"Full period results on {full.n:,} matches"]
+    strongest = {}
     summary = {}
     for metric, model, winners, fixed, _ in full.comparisons:
+        strongest[metric] = ", ".join(winners) or "unavailable"
         summary.setdefault(model, [model]).append(verdict(fixed, metric))
-    parts.append(_table(["Against the best baseline", *METRICS], summary.values()))
+    parts.append(_table(["Full period", *METRICS],
+                        [["Best baseline", *strongest.values()], *summary.values()]))
+    later = next((group for group in result.groups if group.name == "After validation"), None)
+    if later and full.conclusions() == later.conclusions():
+        parts.append("The same baselines led after exclusion of the shared test date. "
+                     "Both comparison methods kept their original conclusions.")
     if reference:
         parts.append("This replay uses the saved V4 models and the reconstructed training inputs. "
                      "It measures historical probability estimates only. "
@@ -443,8 +463,8 @@ def report(result, command, *, reference=False):
     if result.overlaps:
         shared = ", ".join(f"{name} ({date})" for name, date in result.overlaps.items())
         parts.append(f"The partitions share boundary dates at {shared}. Match identifiers are disjoint.")
-    if len(result.groups) > 1 and result.groups[1].name == "After validation":
-        removed = full.n - result.groups[1].n
+    if later:
+        removed = full.n - later.n
         parts.append(f"The separate check after validation excludes {removed:,} test matches on the final validation date. "
                      "It keeps all fitted forecasts fixed. It cannot remove earlier overlap or feature leakage.")
     if reference:
@@ -474,6 +494,18 @@ def report(result, command, *, reference=False):
         "Each bin includes its lower boundary. The final bin includes 1. "
         "The forecast and draw-rate intervals use the same nonempty samples.",
     ])
+    parts.append("## Results by group")
+    parts.append("The counts below compare each model with the strongest observed baseline in each group. "
+                 "Treat these comparisons as exploratory. The intervals have no adjustment for multiple comparisons.")
+    counts = []
+    for prefix in ("Season", "League"):
+        subsets = [group for group in result.groups if group.name.startswith(prefix + " ")]
+        for i, (metric, model, *_) in enumerate(full.comparisons):
+            labels = [verdict(group.comparisons[i].fixed, metric) for group in subsets]
+            counts.append([prefix, len(subsets), model, metric, labels.count("better"),
+                           labels.count("no difference shown"), labels.count("worse"), labels.count("unavailable")])
+    parts.append(_table(["Group", "Total", "Model", "Metric", "Better", "No difference shown",
+                         "Worse", "Unavailable"], counts))
     for group in result.groups:
         parts.extend(_group_report(group, result.repeats))
     return "\n\n".join(parts) + "\n"
