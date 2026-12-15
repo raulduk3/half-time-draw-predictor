@@ -6,9 +6,9 @@ This is a requirements specification. It holds no design and no decision.
 
 | Field               | Value                                                                                                                                |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Product             | Name of the software.                                                                                                                |
-| Target version      | The release this document describes.                                                                                                 |
-| Scope               | What the software covers and what it does not.                                                                                       |
+| Product             | Half-time draw predictor |
+| Target version      | The branch `main` on 2026-12-15. The project has no release number. |
+| Scope               | The V4 predictor, the scanner and the picks report, the training steps, the data update, the data rules, the offline evaluation, the candidate experiments and the price replay. Not covered: the bet tracker, the daily log, the clients of the odds service and the scrapers. |
 | Authority           | This document decides what the software does. Where code and this document disagree, one is wrong; say which, with evidence.         |
 | Companion documents | [SDD.md](SDD.md) states how each requirement is met.                                                                                 |
 | Change control      | Only the owner's word changes a sentence. A change edits the exact lines. Git records the change. No decision record is written.     |
@@ -44,8 +44,6 @@ Example, not part of the specification:
 ```
 
 ## 1. System requirements
-
-No system requirements yet. The first changes that the owner accepts add them here.
 
 **PR-01.** The predictor MUST estimate the probability of a level score at half-time from full-time odds and from team statistics.
 <!-- id: SYS-PR-01 -->

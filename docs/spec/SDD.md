@@ -6,8 +6,8 @@ How the software is built to meet each requirement, item by item, with the code 
 
 | Field               | Value                                                                                                                                |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Product             | Name of the software.                                                                                                                |
-| Target version      | The release this document describes.                                                                                                 |
+| Product             | Half-time draw predictor |
+| Target version      | The branch `main` on 2026-12-15. The project has no release number. |
 | Scope               | The design of what [SRS.md](SRS.md) requires, and nothing it does not.                                                               |
 | Authority           | This document decides how the software is built. Where code and this document disagree, one is wrong; say which, with evidence.      |
 | Companion documents | [SRS.md](SRS.md) states what the software must do.                                                                                   |
