@@ -142,6 +142,16 @@ class FeatureTimeTests(unittest.TestCase):
         self.assertEqual(original.loc[7, "away_hs_r5"], np.mean(shots))
         self.assertEqual(original.loc[7, "away_hs_ratio_r5"], sum(on_target) / sum(shots))
 
+    def test_xg_features_ignore_current_and_future_values(self):
+        matches = _short_history(same_day=False)
+        changed = matches.copy()
+        changed.loc[5, ["home_xg", "away_xg", "home_1h_xg", "away_1h_xg", "FTHG", "FTAG"]] = [10, 20, 3, 4, 15, 25]
+        original = _quiet(compute_rolling_xg_features, matches)
+        perturbed = _quiet(compute_rolling_xg_features, changed)
+        self.assertUnchanged(original, perturbed, matches.index <= 5, XG_ROLLING_FEATURES)
+        self.assertLaterChange(original, perturbed, matches.index > 5, XG_ROLLING_FEATURES)
+        self.assertTrue(original.loc[5, XG_ROLLING_FEATURES].notna().all())
+
 
     def _rating_inputs(self, matches):
         elo = EloRatingSystem(k=32)
