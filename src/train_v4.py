@@ -47,7 +47,6 @@ np.random.seed(42)
 
 sys.path.insert(0, ".")
 
-from src.features import XG_ROLLING_FEATURES
 from src import v4_steps as steps
 from src.history import dataset_path
 
@@ -163,14 +162,7 @@ val_df = steps.add_model_b_extra(val_df, dc, elo, ref_model)
 test_df = steps.add_model_b_extra(test_df, dc, elo, ref_model)
 
 # Add xG rolling features to Model B (available in mega_dataset_v3+; NaN-safe via median fill)
-xg_in_data = [f for f in XG_ROLLING_FEATURES if f in df.columns]
-xg_extra   = [f for f in xg_in_data if f not in model_b_base]  # avoid duplicates
-if xg_extra:
-    print(f"    xG features added to Model B: {xg_extra}")
-model_b_features = model_b_base + xg_extra + ["dc_draw_prob", "elo_draw_prob", "referee_adj"]
-print(f"    Model B final feature count: {len(model_b_features)}")
-print(f"      ({len(model_b_base)} rolling stats + {len(xg_extra)} xG features"
-      f" + dc_draw_prob + elo_draw_prob + referee_adj)")
+model_b_features = steps.assemble_model_b_features(df, model_b_base)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 6. BUILD ARRAYS
