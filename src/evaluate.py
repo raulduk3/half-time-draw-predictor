@@ -99,3 +99,4 @@ def forecasts(data):
     curve = fit_market(data.validation)
     test["Market"] = np.clip(curve.predict(test.market), .01, .99)
     return test, fallback
+

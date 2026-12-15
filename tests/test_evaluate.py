@@ -90,3 +90,16 @@ class InputTests(unittest.TestCase):
         np.testing.assert_allclose(curve.predict([.2, .3, .35, .4, .5]), [0, .5, .5, .5, 1])
         forecasts, _ = ev.forecasts(data)
         np.testing.assert_allclose(forecasts.Market, [.01, .5, .5, .99])
+
+    def test_test_labels_cannot_change_baseline_predictions(self):
+        train, val, test = tables()
+        before = ev.prepare(train, val, test, ["A"])
+        after = ev.prepare(train, val, test.assign(result=1 - test.result), ["A"])
+        for data in (before, after):
+            predictions, _ = ev.forecasts(data)
+            np.testing.assert_array_equal(predictions.Constant, [.25] * 4)
+            np.testing.assert_array_equal(predictions.League, [.5, .5, 0, 0])
+            np.testing.assert_allclose(predictions.Market, [.01, .5, .5, .99])
+            curve = ev.fit_market(data.validation)
+            np.testing.assert_allclose(curve.X_thresholds_, [.2, .3, .4, .5])
+            np.testing.assert_allclose(curve.y_thresholds_, [0, .5, .5, 1])
