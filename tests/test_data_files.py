@@ -250,6 +250,20 @@ class _StoredRules:
                   "raw_schema_gaps": omitted, "stored_league_available": "league" in self.frame}
         self.finish(detail, [f"{column}: {number} source differences" for column, number in mismatches.items()])
 
+    # Legacy repeats 358 rows by date and teams. It lacks a league column.
+    @_fails_for('Legacy',)
+    def test_match_keys_are_unique(self):
+        keys = (["league"] if "league" in self.frame else []) + KEY
+        duplicate = self.frame.duplicated(keys, keep=False)
+        cross = self.frame.duplicated(KEY, keep=False)
+        cross_leagues = 0
+        if "league" in self.frame and cross.any():
+            cross_leagues = int(self.frame.loc[cross].groupby(KEY).league.nunique().gt(1).sum())
+        self.finish({"keys": keys, "duplicate_rows": int(duplicate.sum()),
+                     "extra_rows": int(self.frame.duplicated(keys).sum()),
+                     "cross_league_date_team_groups": cross_leagues, "examples": _sample(self.frame, duplicate)},
+                    [f"{int(duplicate.sum())} rows repeat a match key"] if duplicate.any() else [])
+
 
 def _stored_case(name, relative):
     # Wrap the method so expectedFailure cannot affect another dataset.
