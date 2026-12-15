@@ -32,3 +32,25 @@ def choose(labels, trials):
             scores.append({"setting": setting, "brier": float(np.mean((p - labels) ** 2))})
         selected[name] = {**min(scores, key=lambda x: x["brier"]), "trials": scores}
     return selected, min(NAMES, key=lambda name: selected[name]["brier"])
+
+
+def _model_path(name, root):
+    if name not in NAMES:
+        raise ValueError("Unrecognized candidate")
+    return root / name / "model.pkl"
+
+
+def save_model(name, model, root=ROOT):
+    path = _model_path(name, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    blob = pickle.dumps(model, protocol=5)
+    with path.open("xb") as output:
+        output.write(blob)
+    return hashlib.sha256(blob).hexdigest()
+
+
+def load_model(name, digest, root=ROOT):
+    blob = _model_path(name, root).read_bytes()
+    if hashlib.sha256(blob).hexdigest() != digest:
+        raise ValueError(f"Candidate {name} has changed since selection")
+    return pickle.loads(blob)
