@@ -156,3 +156,22 @@ class GroupTests(unittest.TestCase):
         np.testing.assert_allclose(scores["B"]["Log loss"], [math.log(2)] * 3)
         np.testing.assert_array_equal(scores["A"]["count"][:, 3], [2, 1, 4])
         np.testing.assert_allclose(scores["A"]["observed"][:, 3], [.5, 0, .5])
+
+    def test_groups_cover_the_same_matches_for_every_forecast(self):
+        data = ev.prepare(*tables(), ["A", "B"])
+        frame, _ = ev.forecasts(data)
+        groups = dict(ev.groups(frame, data.overlaps))
+        ids = {"Full period": [0, 1, 2, 3], "Season 2122": [0, 1], "Season 2223": [2, 3],
+               "League X": [0, 1], "League Y": [2, 3]}
+        self.assertEqual(set(groups), set(ids))
+        squared = {"Constant": [.5625, .0625, .5625, .0625], "League": [.25, .25, 1, 0],
+                   "Market": [.9801, .25, .25, .9801], "A": [.01, .36, .49, .09], "B": [.25]*4}
+        for title, positions in ids.items():
+            subset = groups[title]
+            self.assertEqual(subset.match.tolist(), ["t" + str(i) for i in positions])
+            scores = ev.score_samples(subset, list(squared), [np.arange(len(subset))[None, :]])
+            for name, errors in squared.items():
+                expected = sum(errors[i] for i in positions) / len(positions)
+                self.assertAlmostEqual(scores[name]["Brier"][0], expected)
+        strict = dict(ev.groups(frame, {"validation/test": "2022-06-29"}))
+        self.assertEqual(strict["After validation"]["match"].tolist(), ["t1", "t2", "t3"])

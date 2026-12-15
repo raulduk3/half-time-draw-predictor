@@ -176,3 +176,15 @@ def score_samples(frame, names, batches):
             })
     return {name: {key: np.concatenate([batch[key] for batch in batches])
                    for key in batches[0]} for name, batches in results.items()}
+
+
+def groups(test, overlaps):
+    yield "Full period", test
+    if "validation/test" in overlaps:
+        later = test.loc[test.date > pd.Timestamp(overlaps["validation/test"])]
+        if not later.empty:
+            yield "After validation", later
+    for season, part in test.groupby(seasons(test)):
+        yield f"Season {season}", part
+    for league, part in test.groupby("league"):
+        yield f"League {league}", part
