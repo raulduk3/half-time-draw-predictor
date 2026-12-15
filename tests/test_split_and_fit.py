@@ -1,0 +1,70 @@
+import ast
+import io
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import numpy as np
+import pandas as pd
+
+from src import v4_steps as steps
+
+
+def script_calls(function):
+    """Read call arguments without importing or executing the training script."""
+    tree = ast.parse(Path("src/train_v4.py").read_text())
+    return [tuple(ast.unparse(arg) for arg in call.args)
+            for call in ast.walk(tree) if isinstance(call, ast.Call)
+            and ast.unparse(call.func) == function]
+
+
+class PartitionTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.rows = pd.DataFrame({
+            "Date": pd.date_range("2024-01-01", periods=10).repeat(4),
+            "log_draw_odds": np.arange(40, dtype=float),
+            "home_gf_r5": np.arange(40, dtype=float) + 10,
+            "y_ht_draw": [0, 1] * 20,
+        })
+        self.rows.loc[28, "Date"] = self.rows.loc[27, "Date"]
+        self.train, self.val, self.test = steps.split_rows(self.rows)
+
+    # Both sides contain 2024-01-07.
+    @unittest.expectedFailure
+    def test_validation_starts_after_training_ends(self):
+        self.assertLess(self.train.Date.max(), self.val.Date.min())
+
+
+class FitTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.train, self.val, self.test = np.split(np.arange(20, dtype=float)[:, None], [14, 17])
+        self.y = np.arange(14) % 2
+        self.v = np.array([0, 1, 0])
+        self.t = 1 - self.v
+
+    def boosters(self):
+        self.assertEqual(script_calls("steps.fit_xgboost"),
+                         [("Xb_tr", "Xb_va", "Xb_te", "y_train", "y_val", "y_test", "model_b_features")])
+        self.assertEqual(script_calls("steps.fit_lightgbm"),
+                         [("Xb_tr", "Xb_va", "Xb_te", "y_train", "y_val", "model_b_features")])
+        # Inspect the numerical libraries' inputs. Drive the real Optuna objective once.
+        trial = steps.optuna.trial.FixedTrial(dict(
+            max_depth=4, eta=.1, subsample=.8, colsample_bytree=.8,
+            min_child_weight=40, gamma=1., alpha=1., **{"lambda": 2.}))
+        study = Mock(best_params={}, best_value=.75)
+        def optimize(objective, **kwargs):
+            self.assertEqual(objective(trial), .5)  # Validation middle row is the only positive.
+        study.optimize.side_effect = optimize
+        with patch.object(steps.optuna, "create_study", return_value=study), \
+             patch.object(steps.xgb, "train") as xgb, patch.object(steps.lgb, "train") as lgb:
+            xgb.return_value.predict.side_effect = lambda matrix: matrix.get_data().toarray()[:, 0] / 20
+            lgb.return_value.predict.side_effect = lambda values: values[:, 0] / 20
+            args = (self.train, self.val, self.test, self.y, self.v)
+            steps.fit_xgboost(*args, self.t, ["id"])
+            steps.fit_lightgbm(*args, ["id"])
+        self.assertEqual(xgb.call_count, 2)
+        self.assertEqual(lgb.call_count, 1)
+        return xgb.call_args_list, lgb.call_args
