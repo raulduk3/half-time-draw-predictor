@@ -54,3 +54,20 @@ def load_model(name, digest, root=ROOT):
     if hashlib.sha256(blob).hexdigest() != digest:
         raise ValueError(f"Candidate {name} has changed since selection")
     return pickle.loads(blob)
+
+
+def match_ids(rows):
+    return (rows.Date.dt.strftime("%Y-%m-%d") + "|" + rows.league + "|" +
+            rows.HomeTeam + "|" + rows.AwayTeam)
+
+
+def attach_candidates(reference, predictions):
+    """Join once by fixture identity, in the original Stage 2 order."""
+    if (not reference.match.is_unique or not predictions.match.is_unique
+            or set(reference.match) != set(predictions.match)):
+        raise ValueError("Reference and candidate fixtures differ")
+    result = reference.copy()
+    aligned = predictions.set_index("match").loc[result.match]
+    for name in NAMES:
+        result["Candidate " + name] = aligned[name].to_numpy()
+    return result

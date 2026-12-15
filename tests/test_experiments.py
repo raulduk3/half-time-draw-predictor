@@ -44,3 +44,16 @@ class SelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 exp.save_model("../v4", model, root)
             self.assertFalse((root.parent / "v4").exists())
+
+    def test_all_candidates_share_reference_match_ids(self):
+        test = pd.DataFrame({"match": ["k2", "k1"], "result": [1, 0], "Model A": [.41, .38]})
+        p = pd.DataFrame({"match": ["k1", "k2"], **{name: [.2, .7] for name in exp.NAMES}})
+        aligned = exp.attach_candidates(test, p)
+        self.assertEqual(aligned.match.tolist(), ["k2", "k1"])
+        self.assertEqual(aligned.result.tolist(), [1, 0])
+        self.assertEqual(aligned["Model A"].tolist(), [.41, .38])
+        for name in exp.NAMES:
+            self.assertEqual(aligned["Candidate " + name].tolist(), [.7, .2])
+        for bad in (p.iloc[:1], pd.concat([p, p]), p.assign(match=["k1", "unmatched"])):
+            with self.assertRaises(ValueError):
+                exp.attach_candidates(test, bad)
