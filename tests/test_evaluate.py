@@ -215,3 +215,13 @@ class IntervalTests(unittest.TestCase):
         for name in ev.BASELINES:
             scores[name]["AUC"] = [np.nan]
         self.assertEqual(ev.best_baselines(scores, "AUC"), [])
+
+    def test_paired_differences_follow_baseline_rank_changes(self):
+        scores = {"Constant": {"Brier": np.array([.25, .25, .25])},
+                  "League": {"Brier": np.array([.21, .18, .27])},
+                  "Market": {"Brier": np.array([.22, .22, .19])},
+                  "A": {"Brier": np.array([.20, .20, .21])}}
+        fixed, reselected = ev.differences(scores, "A", "Brier")
+        # Paired differences +.02 and -.06, versus +.02 and +.02 after reselection.
+        np.testing.assert_allclose([fixed.value, fixed.low, fixed.high], [-.01, -.058, .018])
+        np.testing.assert_allclose([reselected.value, reselected.low, reselected.high], [-.01, .02, .02])

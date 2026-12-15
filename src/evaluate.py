@@ -214,3 +214,14 @@ def best_baselines(scores, metric):
     values = np.array([scores[name][metric][0] for name in BASELINES])
     best = _best(values, metric)
     return [name for name, value in zip(BASELINES, values) if np.isclose(value, best, rtol=0, atol=1e-14)]
+
+
+def differences(scores, model, metric):
+    winners = best_baselines(scores, metric)
+    if not winners:
+        missing = Estimate(np.nan, np.nan, np.nan, 0)
+        return missing, missing
+    model_scores = scores[model][metric]
+    fixed = scores[winners[0]][metric]
+    reselected = _best([scores[name][metric] for name in BASELINES], metric)
+    return interval(model_scores - fixed), interval(model_scores - reselected)
