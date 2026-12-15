@@ -132,3 +132,29 @@ class FitTests(unittest.TestCase):
             np.testing.assert_array_equal(call.args[1].get_label(), self.y)
         np.testing.assert_array_equal(lgb.args[1].data, self.train)
         np.testing.assert_array_equal(lgb.args[1].label, self.y)
+
+    def test_team_model_tuning_stays_inside_training(self):
+        for name in ["steps.tune_elo", "steps.tune_decay"]:
+            self.assertEqual(script_calls(name), [("train_df",)])
+        self.assertEqual(script_calls("steps.fit_team_features"), [("train_df", "best_k", "best_xi")])
+        frame = pd.DataFrame({"Date": pd.date_range("2020-01-01", periods=100),
+                              "HomeTeam": "A", "AwayTeam": "B", "HTHG": np.arange(100) % 2, "HTAG": 0})
+        train, _, _ = steps.split_rows(frame)
+        with patch.object(steps, "tune_k_factor", wraps=steps.tune_k_factor) as tune:
+            with patch.object(steps.EloRatingSystem, "fit", autospec=True,
+                              side_effect=steps.EloRatingSystem.fit) as fit_elo:
+                steps.tune_elo(train)
+            self.assertEqual(fit_elo.call_count, 7)
+            for call in fit_elo.call_args_list:
+                pd.testing.assert_frame_equal(call.args[1][train.columns], train.iloc[:49])
+            pd.testing.assert_frame_equal(tune.call_args.args[0], frame.iloc[:70])
+        with patch.object(steps, "DixonColesEnsemble") as model:
+            model.return_value.predict_draw.side_effect = lambda rows: np.full(len(rows), .4)
+            steps.tune_decay(train)
+            fits = model.return_value.fit.call_args_list
+            predictions = model.return_value.predict_draw.call_args_list
+            self.assertEqual(len(fits), 5)
+            self.assertEqual(len(predictions), len(fits))
+            for fit, predict in zip(fits, predictions):
+                pd.testing.assert_frame_equal(fit.args[0], train.iloc[:49])
+                pd.testing.assert_frame_equal(predict.args[0], train.iloc[49:])
