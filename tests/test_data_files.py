@@ -308,6 +308,21 @@ class _StoredRules:
                      "incomplete_market_rows": int((~complete).sum())},
                     [f"{column}: {number} invalid prices" for column, number in invalid.items()])
 
+    def test_stored_market_probabilities_sum_to_one(self):
+        prices, source = _triplet(self.frame)
+        eligible = np.isfinite(prices).all(axis=1) & (prices > 1).all(axis=1)
+        if not eligible.any():
+            self.skipTest(f"No complete valid market triplets in {self.relative}")
+        reciprocal = 1 / prices[eligible]
+        probabilities = reciprocal / reciprocal.sum(axis=1, keepdims=True)
+        triplets = pd.DataFrame(prices[eligible], columns=["B365H", "B365D", "B365A"])
+        draw = steps.normalized_draw_prob(triplets)
+        np.testing.assert_allclose(draw, probabilities[:, 1], rtol=0, atol=1e-12)
+        bad = ~np.isclose(probabilities[:, 0] + draw + probabilities[:, 2], 1, rtol=0, atol=1e-12)
+        self.finish({"triplet_source": source, "eligible_rows": int(eligible.sum()),
+                     "excluded_rows": int((~eligible).sum()), "bad_sums": int(bad.sum())},
+                    [f"{int(bad.sum())} normalized triplets do not sum to 1"] if bad.any() else [])
+
 
 def _stored_case(name, relative):
     # Wrap the method so expectedFailure cannot affect another dataset.
