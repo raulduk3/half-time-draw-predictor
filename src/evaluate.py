@@ -69,3 +69,7 @@ class Partitions:
     validation: pd.DataFrame
     test: pd.DataFrame
     overlaps: dict[str, str]
+
+    @property
+    def constant(self):
+        return self.train.result.mean()

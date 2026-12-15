@@ -60,3 +60,11 @@ class InputTests(unittest.TestCase):
         test.loc[0, "date"] = train.date.min()
         with self.assertRaises(ValueError):
             ev.prepare(train, val, test, ["A"])
+
+    def test_constant_uses_only_train_results(self):
+        train, val, test = tables()
+        data = ev.prepare(train, val, test, ["A"])
+        self.assertEqual(data.constant, .25)
+        val["result"] = 1
+        test["result"] = 1
+        self.assertEqual(ev.prepare(train, val, test, ["A"]).constant, .25)
