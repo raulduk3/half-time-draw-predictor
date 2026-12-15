@@ -323,6 +323,22 @@ class _StoredRules:
                      "excluded_rows": int((~eligible).sum()), "bad_sums": int(bad.sum())},
                     [f"{int(bad.sum())} normalized triplets do not sum to 1"] if bad.any() else [])
 
+    # Legacy has one label without a complete half-time score.
+    @_fails_for('Legacy',)
+    def test_stored_targets_match_half_time_scores(self):
+        complete = self.frame[["HTHG", "HTAG"]].notna().all(axis=1)
+        observed = self.frame.y_ht_draw.notna()
+        proxy = self.frame.get("ft_only", pd.Series(False, index=self.frame.index)).fillna(False).eq(True)
+        expected = self.frame.HTHG.eq(self.frame.HTAG).astype(int)
+        wrong = complete & observed & self.frame.y_ht_draw.ne(expected)
+        unobserved = (complete & ~proxy) & ~observed
+        invented = (~complete | proxy) & observed
+        counts = {"complete_score_rows": int(complete.sum()), "observed_labels": int(observed.sum()),
+                  "full_time_only_rows": int(proxy.sum()), "wrong_labels": int(wrong.sum()),
+                  "missing_observed_labels": int(unobserved.sum()), "labels_without_actual_half_time_scores": int(invented.sum())}
+        self.finish(counts, [f"{name}: {value}" for name, value in counts.items()
+                             if name in ("wrong_labels", "missing_observed_labels", "labels_without_actual_half_time_scores") and value])
+
 
 def _stored_case(name, relative):
     # Wrap the method so expectedFailure cannot affect another dataset.
