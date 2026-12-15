@@ -643,3 +643,26 @@ class ReferenceReplay(unittest.TestCase):
             self.assertAlmostEqual(scores[model]["AUC"][0], reference["test_auc_calibrated"], places=12)
             # The evaluator accumulates in float64, while V4 used float32 for Model B.
             self.assertAlmostEqual(scores[model]["Brier"][0], reference["test_brier_calibrated"], delta=1e-7)
+
+
+class HistoricalQuoteTests(unittest.TestCase):
+    def test_local_half_time_odds_coverage_reconciles(self):
+        from src.quote_matches import FIXTURE_COLUMNS, MAX_QUOTE_AGE, QUOTE_FOLDER, load_quotes
+
+        source = QUOTE_FOLDER / "ht_draw_odds.csv"
+        _require_files(DATASETS["Bundled"], source, QUOTE_FOLDER / "historical_h2h_odds.json")
+        fixtures = pd.read_parquet(ROOT / DATASETS["Bundled"], columns=FIXTURE_COLUMNS)
+        accepted, rejected = load_quotes(fixtures)
+        n = len(pd.read_csv(source, usecols=["event_id"]))
+        positions = pd.concat([accepted.source_row, rejected.source_row])
+        self.assertEqual(sorted(positions), list(range(n)))
+        self.assertTrue(rejected.reason.str.len().gt(0).all())
+        self.assertFalse(accepted.empty)
+        self.assertTrue(accepted.event_id.is_unique)
+        self.assertFalse(accepted.duplicated(FIXTURE_COLUMNS).any())
+        age = accepted.commence_time - accepted.snapshot_ts
+        self.assertTrue((age.gt(pd.Timedelta(0)) & age.le(MAX_QUOTE_AGE)).all())
+        prices = accepted[["ht_draw_pinnacle", "ft_home", "ft_draw", "ft_away"]]
+        self.assertTrue((np.isfinite(prices) & prices.gt(1)).all().all())
+        _evidence(total=n, accepted=len(accepted), rejected=rejected.reason.value_counts().to_dict(),
+                  leagues=accepted.league.value_counts().to_dict())
