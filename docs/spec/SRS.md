@@ -315,3 +315,51 @@ No system requirements yet. The first changes that the owner accepts add them he
 
 - Behavior: the replay gives the reported number of rows and the reported period of each partition, the reported feature lists, and the reported scores of the two models, of the market estimate and of the constant estimate.
 - Verified by: tests that build the partitions again and compare each number with the saved metrics file.
+
+## EV. Evaluation
+<!-- section: SRS-EV | sys: SYS-EV-01 -->
+
+**EV-02.** The evaluation MUST refuse a match table that is not valid and partitions that share a match.
+<!-- id: SRS-EV-02 | sdd: SDD-6.1 -->
+
+- Behavior: a table is not valid when it is empty, lacks a necessary column, or has a value that is no date, no result or no probability.
+- Behavior: two partitions that share a date are accepted, and the evaluation records the shared date.
+- Verified by: a test with one invalid value for each field; a test with a shared match and a shared date.
+
+**EV-03.** The evaluation MUST make each baseline forecast from the training rows and the validation rows only.
+<!-- id: SRS-EV-03 | sdd: SDD-6.1 -->
+
+- Behavior: the constant baseline is the rate of the training results. The league baseline is the rate of the training results of the league, and the evaluation counts each test match of a league with no training result.
+- Behavior: the market baseline is the full-time market share, calibrated on the validation rows and kept from 0.01 to 0.99.
+- Verified by: tests with hand values for each baseline; a test that changes the test results and compares the baselines.
+
+**EV-04.** The evaluation MUST compute the area under the curve, the Brier score, the log loss and the calibration bins of each forecast.
+<!-- id: SRS-EV-04 | sdd: SDD-6.2 -->
+
+- Behavior: two equal estimates count as half a pair for the area under the curve. The calibration has ten bins, and a bin with no match has no value.
+- Verified by: a test with hand values for each of the four measures.
+
+**EV-05.** The evaluation MUST score each forecast of a group on the same matches.
+<!-- id: SRS-EV-05 | sdd: SDD-6.2 -->
+
+- Behavior: the groups are the whole test period, its seasons and the matches after the last validation date. A season label of the input stays; a match with no label gets the season of its date.
+- Verified by: a test that compares the matches of each forecast in each group; a test of the season labels.
+
+**EV-06.** The evaluation MUST give each score and each difference a percentile interval from paired resamples of the test matches.
+<!-- id: SRS-EV-06 | sdd: SDD-6.3 -->
+
+- Behavior: each resample gives each forecast the same matches. A fixed seed gives the same resamples again.
+- Behavior: where a score has no value in a resample, the interval states the number of resamples with a value.
+- Verified by: a test with three explicit resamples; a test of the interval with hand values; a test with two equal seeds and one different seed.
+
+**EV-07.** The evaluation MUST compare each model with the best baseline of each metric and label the difference.
+<!-- id: SRS-EV-07 | sdd: SDD-6.3 -->
+
+- Behavior: the best baseline is the one with the best value in the direction of the metric; equal baselines are all named.
+- Behavior: the label is `better` or `worse` in the direction of the metric, and `no difference shown` when the interval holds zero.
+- Verified by: tests of the best baseline, of the paired differences and of the labels.
+
+**EV-08.** The evaluation report MUST hold, for each group, each metric, the calibration table, the comparisons and the command of the run.
+<!-- id: SRS-EV-08 | sdd: SDD-6.3 -->
+
+- Verified by: a test that makes the report from a sample table and reads its parts.

@@ -173,3 +173,27 @@ Example, not part of the specification:
 - One test class for each stored history file applies the same rules to the file; a rule that a file breaks is marked for that file only.
 - The replay builds the three partitions again from the supplied history with `split_rows`, makes the inputs with `build_X` and the saved medians and scale, and scores the saved models with `scores`.
 - It compares the numbers of rows, the periods, the feature lists and each score with the saved metrics file.
+
+## 6. Evaluation
+
+#### SDD-6.1 Inputs and baselines
+<!-- id: SDD-6.1 | implements: SRS-EV-02, SRS-EV-03 | code: src/evaluate.py | tests: tests/test_evaluate.py -->
+
+- `prepare` checks the three match tables, raises an error for a table that is not valid or for a match in two partitions, and records each date that two partitions share.
+- The constant baseline is the rate of the training results, and the league baseline is the rate of the training results of the league.
+- `market_probability` gives the market share from the full-time odds; `fit_market` fits its calibration on the validation rows, and `forecasts` limits the market baseline to the range from 0.01 to 0.99.
+
+#### SDD-6.2 Metrics and groups
+<!-- id: SDD-6.2 | implements: SRS-EV-04, SRS-EV-05 | code: src/evaluate.py | tests: tests/test_evaluate.py -->
+
+- `auc`, `brier`, `log_loss` and `calibration` give the four measures; equal estimates count as half a pair, and a calibration bin with no match has no value.
+- `seasons` keeps a season label of the input and makes a label from the date where the input has none.
+- `groups` gives the same matches to each forecast of a group.
+
+#### SDD-6.3 Intervals, comparisons and the report
+<!-- id: SDD-6.3 | implements: SRS-EV-06, SRS-EV-07, SRS-EV-08 | code: src/evaluate.py | tests: tests/test_evaluate.py -->
+
+- `bootstrap` draws the test matches again in pairs, so each forecast gets the same matches in each draw; a fixed seed gives the same draws.
+- `interval` gives the value, the percentile limits and the number of draws with a defined value.
+- `best_baselines`, `differences` and `verdict` compare a model with the best baseline of a metric, in the direction of that metric.
+- `report` writes each group with its metrics, its calibration table, its comparisons and the command of the run.
