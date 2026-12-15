@@ -521,3 +521,21 @@ class ReferenceReplay(unittest.TestCase):
     def test_model_b_prediction_matches_training_features(self):
         pos, _, b = self.prediction_inputs()
         self.compare_features(self.predictor.feat_b, self.b[pos], b)
+
+    def test_reported_auc_and_brier_can_be_reproduced(self):
+        p = self.predictor
+        y = self.test_y
+        _, valid, auc, brier = steps.market_scores(self.test_rows, y)
+        self.assertTrue(valid.all())
+        self.assertEqual(valid.sum(), self.report["market_baseline"]["n_valid"])
+        a = np.clip(p.iso_a.predict(p.lr_a.predict_proba(self.a)[:, 1]), .01, .99)
+        raw = p.xgb_b.predict(steps.xgb.DMatrix(self.b, feature_names=p.feat_b))
+        b = np.clip(p.iso_b.predict(raw), .01, .99)
+        scores = {"market_baseline": (auc, brier), "model_a": steps.scores(y, a), "model_b": steps.scores(y, b)}
+        edge = steps.edge(a, b).mean()
+        _evidence(scores=scores, valid=int(valid.sum()), mean_edge=edge)
+        for name, pair in scores.items():
+            suffix = "" if name == "market_baseline" else "_calibrated"
+            expected = [self.report[name]["test_" + metric + suffix] for metric in ("auc", "brier")]
+            np.testing.assert_allclose(pair, expected, rtol=0, atol=1e-12, err_msg=name)
+        self.assertAlmostEqual(edge, self.report["inverted_edge"]["mean"], places=12)
