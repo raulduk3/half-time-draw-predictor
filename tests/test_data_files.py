@@ -502,8 +502,7 @@ class ReferenceReplay(unittest.TestCase):
             self.assertTrue(self.test_rows[name].notna().any(), name)
         self.assertTrue(np.isfinite(self.a).all() and np.isfinite(self.b).all())
 
-    def prediction_inputs(self):
-        p = self.predictor
+    def prediction_inputs(self, p):
         matches = self.test_rows
         positions = np.flatnonzero((matches.Date == "2024-08-18") & (matches.league == "E0")
                                    & (matches.HomeTeam == "Chelsea") & (matches.AwayTeam == "Man City"))
@@ -527,12 +526,21 @@ class ReferenceReplay(unittest.TestCase):
     # All three scaled log_ps inputs and odds_spread_draw differed on 2024-08-18.
     @unittest.expectedFailure
     def test_model_a_prediction_matches_training_features(self):
-        pos, a, _ = self.prediction_inputs()
+        pos, a, _ = self.prediction_inputs(self.predictor)
         self.compare_features(self.predictor.feat_a, self.a[pos], a)
 
     def test_model_b_prediction_matches_training_features(self):
-        pos, _, b = self.prediction_inputs()
+        pos, _, b = self.prediction_inputs(self.predictor)
         self.compare_features(self.predictor.feat_b, self.b[pos], b)
+
+    # With V2, all eight expected-goals inputs differed from the reference.
+    @unittest.expectedFailure
+    def test_model_b_bundled_history_matches_training_features(self):
+        from src.predict_v4 import V4Predictor
+
+        predictor = V4Predictor.load(mega_path=DATASETS["Bundled"])
+        pos, _, b = self.prediction_inputs(predictor)
+        self.compare_features(predictor.feat_b, self.b[pos], b)
 
     def test_reported_auc_and_brier_can_be_reproduced(self):
         p = self.predictor
