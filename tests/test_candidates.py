@@ -160,6 +160,25 @@ class CandidateTests(unittest.TestCase):
         np.testing.assert_allclose(X.loc[1, cand.TEAM_COLUMNS].to_numpy(float), [.5] * 8)
         np.testing.assert_allclose(X[["home_history_count", "away_history_count"]], [[3, 0], [0, 0]])
 
+    def test_two_part_draw_probability_matches_hand_calculation(self):
+        scores = [(0, 0)] * 2 + [(1, 1)] * 2 + [(1, 0)] * 4
+        rows = pd.DataFrame([self.fixture(HTHG=h, HTAG=a) for h, a in scores])
+        X = cand.features(rows, rows.iloc[:0])
+        with patch.object(cand, "_fit_binary", wraps=cand._fit_binary) as fit:
+            model = cand.fit_candidate("D", X, rows)
+        self.assertEqual(model.fit_rows_, 8)
+        self.assertEqual(model.conditional_fit_rows_, 6)
+        np.testing.assert_array_equal(fit.call_args_list[0].args[1], [1, 1, 0, 0, 0, 0, 0, 0])
+        np.testing.assert_array_equal(fit.call_args_list[1].args[1], [1, 1, 0, 0, 0, 0])
+        matrix = model.transformer_.transform(X)
+        np.testing.assert_allclose(model.classifier_.predict_proba(matrix)[:, 1], .25, atol=1e-6)
+        np.testing.assert_allclose(model.conditional_classifier_.predict_proba(matrix)[:, 1], 1 / 3, atol=1e-6)
+        np.testing.assert_allclose(model.predict_proba(X), .25 + .75 / 3, atol=1e-6)
+        all_scoreless = rows.assign(HTHG=0, HTAG=0)
+        certain = cand.fit_candidate("D", X, all_scoreless)
+        self.assertEqual(certain.conditional_fit_rows_, 0)
+        np.testing.assert_allclose(certain.predict_proba(X), 1 - 1e-9)
+
 
 if __name__ == "__main__":
     unittest.main()
