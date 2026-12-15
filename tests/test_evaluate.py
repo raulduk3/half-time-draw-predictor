@@ -112,3 +112,7 @@ class MetricTests(unittest.TestCase):
         positive = np.array([[1, 0, 1]])
         self.assertEqual(ev.auc(negative, positive)[0], (2 + .5) / 4)
         self.assertEqual(ev.auc(np.array([[2]]), np.array([[2]]))[0], .5)
+
+    def test_brier_matches_mean_squared_errors(self):
+        score = ev.brier(np.array([.3, .6, .9]), np.array([[1, 1, 0]]), np.array([[1, 0, 1]]))
+        self.assertAlmostEqual(score[0], (.09 + .36 + .49 + .01) / 4)

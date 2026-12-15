@@ -111,3 +111,8 @@ def auc(negative, positive):
     below = np.cumsum(negative, axis=1) - negative
     wins = (positive * (below + .5 * negative)).sum(axis=1)
     return _ratio(wins, negative.sum(axis=1) * positive.sum(axis=1))
+
+
+def brier(p, negative, positive):
+    errors = negative * p**2 + positive * (1 - p)**2
+    return errors.sum(axis=1) / (negative + positive).sum(axis=1)
