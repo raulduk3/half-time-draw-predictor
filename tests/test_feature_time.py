@@ -1,0 +1,136 @@
+"""Temporal feature rules on small histories, without data or model files."""
+
+import ast
+import contextlib
+import io
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+from src.elo import EloRatingSystem
+from src.features import (
+    XG_ROLLING_FEATURES,
+    add_rest_days,
+    compute_rolling_form,
+    compute_rolling_xg_features,
+)
+from src.history import MatchHistory
+from src.predict_v4 import V4Predictor
+from src.v4_steps import add_model_b_extra, fit_team_features, tune_decay
+
+
+ROOT = Path(__file__).resolve().parents[1]
+STAT_COLUMNS = ["HS", "AS", "HST", "AST", "HC", "AC", "HF", "AF", "HY", "AY", "HR", "AR"]
+FORM_COLUMNS = [f"{side}_{stat}_r5" for side in ("home", "away") for stat in ("gf", "ga", "gd")]
+REST_COLUMNS = ["home_days_since_last", "away_days_since_last"]
+
+
+def _source_function(path, name):
+    """Execute one actual pure function, without the script's module body."""
+    source = ROOT / path
+    parsed = ast.parse(source.read_text(), filename=str(source))
+    function = next(node for node in parsed.body if isinstance(node, ast.FunctionDef) and node.name == name)
+    isolated = ast.Module(body=[function], type_ignores=[])
+    namespace = {"pd": pd, "np": np, "List": list, "MatchHistory": MatchHistory}
+    exec(compile(isolated, str(source), "exec"), namespace)
+    return namespace[name]
+
+
+rolling_stats = _source_function("src/build_mega_dataset.py", "compute_rolling_stats")
+league_rates = _source_function("src/build_mega_dataset.py", "compute_league_draw_rates")
+incremental_features = _source_function("src/update_data.py", "compute_features_for_new_rows")
+
+
+def _quiet(function, *args, **kwargs):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return function(*args, **kwargs)
+
+
+def _short_history(same_day=True):
+    pairs = [("A", "B"), ("C", "A"), ("B", "C"), ("B", "A"), ("A", "C"), ("C", "B")] * 2
+    dates = pd.date_range("2020-01-01", periods=12, freq="3D").to_list()
+    if same_day:
+        dates[6] = dates[5]
+    rows = []
+    for i, (home, away) in enumerate(pairs):
+        row = {
+            "Date": dates[i], "HomeTeam": home, "AwayTeam": away,
+            "HTHG": i % 3, "HTAG": (i + 1) % 2,
+            "FTHG": i % 3 + 1, "FTAG": (i + 1) % 2 + 1,
+            "home_xg": 0.3 + i / 10, "away_xg": 0.7 + i / 20,
+            "home_1h_xg": 0.1 + i / 30, "away_1h_xg": 0.2 + i / 40,
+            "league": "E0", "league_encoded": 1, "country_encoded": 2,
+        }
+        # The history index uses these source names for expected goals.
+        row["xg_home"], row["xg_away"] = row["home_xg"], row["away_xg"]
+        row.update({name: i + offset + 1 for offset, name in enumerate(STAT_COLUMNS)})
+        row["y_ht_draw"] = int(row["HTHG"] == row["HTAG"])
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _team_history():
+    rng = np.random.default_rng(0)
+    pairs = [rng.choice(["A", "B", "C", "D"], 2, replace=False) for _ in range(100)]
+    home_goals, away_goals = rng.poisson(0.65, 100), rng.poisson(0.55, 100)
+    return pd.DataFrame({
+        "Date": pd.date_range("2020-01-01", periods=100, freq="7D"),
+        "HomeTeam": [pair[0] for pair in pairs], "AwayTeam": [pair[1] for pair in pairs],
+        "HTHG": home_goals, "HTAG": away_goals,
+        "FTHG": home_goals + 1, "FTAG": away_goals + 1,
+        "y_ht_draw": (home_goals == away_goals).astype(int),
+        "league": "E0", "Referee": ["Ref A" if i % 2 else "Ref B" for i in range(100)],
+    })
+
+
+def _v4_features(matches, decay=0.002):
+    dc, elo, referee, dc_predictions, elo_predictions = _quiet(fit_team_features, matches, 32, decay)
+    return _quiet(
+        add_model_b_extra, matches, dc, elo, referee,
+        precomputed_dc=dc_predictions, precomputed_elo=elo_predictions,
+    ), (dc, elo, referee)
+
+
+class FeatureTimeTests(unittest.TestCase):
+    def assertUnchanged(self, original, changed, mask, columns):
+        pd.testing.assert_frame_equal(original.loc[mask, columns], changed.loc[mask, columns], check_exact=True)
+
+    def assertLaterChange(self, original, changed, mask, columns):
+        self.assertFalse(original.loc[mask, columns].equals(changed.loc[mask, columns]))
+
+    def test_form_and_rest_ignore_current_and_future_results(self):
+        matches = _short_history()
+        changed = matches.copy()
+        changed.loc[5, ["HTHG", "HTAG"]] = [9, 0]
+        original = _quiet(add_rest_days, _quiet(compute_rolling_form, matches))
+        perturbed = _quiet(add_rest_days, _quiet(compute_rolling_form, changed))
+        cutoff = matches.loc[5, "Date"]
+        self.assertUnchanged(original, perturbed, matches.Date <= cutoff, FORM_COLUMNS + REST_COLUMNS)
+        self.assertLaterChange(original, perturbed, matches.Date > cutoff, FORM_COLUMNS)
+        for i, row in matches.iterrows():
+            for prefix, team in (("home", row.HomeTeam), ("away", row.AwayTeam)):
+                prior = matches[(matches.Date < row.Date) & ((matches.HomeTeam == team) | (matches.AwayTeam == team))].tail(5)
+                if prior.empty:
+                    self.assertTrue(pd.isna(original.loc[i, prefix + "_gf_r5"]))
+                    self.assertTrue(pd.isna(original.loc[i, prefix + "_days_since_last"]))
+                    continue
+                goals_for = [game.HTHG if game.HomeTeam == team else game.HTAG for game in prior.itertuples()]
+                goals_against = [game.HTAG if game.HomeTeam == team else game.HTHG for game in prior.itertuples()]
+                self.assertEqual(original.loc[i, prefix + "_gf_r5"], np.mean(goals_for))
+                self.assertEqual(original.loc[i, prefix + "_ga_r5"], np.mean(goals_against))
+                self.assertEqual(original.loc[i, prefix + "_gd_r5"], np.mean(goals_for) - np.mean(goals_against))
+                self.assertEqual(original.loc[i, prefix + "_days_since_last"], (row.Date - prior.Date.max()).days)
+
+
+    def _rating_inputs(self, matches):
+        elo = EloRatingSystem(k=32)
+        with patch.object(elo, "_make_features", wraps=elo._make_features) as make_features:
+            _quiet(elo.fit, matches)
+        return elo._make_features(*make_features.call_args.args)
+
+
+if __name__ == "__main__":
+    unittest.main()
