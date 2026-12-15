@@ -118,3 +118,17 @@ class FitTests(unittest.TestCase):
         self.assertEqual(xgb.call_count, 2)
         self.assertEqual(lgb.call_count, 1)
         return xgb.call_args_list, lgb.call_args
+
+    def test_estimator_fits_exclude_held_out_rows(self):
+        self.assertEqual(script_calls("steps.fit_market"), [("Xa_tr_s", "y_train")])
+        with patch.object(steps.LogisticRegression, "fit", autospec=True) as fit:
+            steps.fit_market(self.train, self.y)
+            fit.assert_called_once()
+            np.testing.assert_array_equal(fit.call_args.args[1], self.train)
+            np.testing.assert_array_equal(fit.call_args.args[2], self.y)
+        xgb, lgb = self.boosters()
+        for call in xgb:
+            np.testing.assert_array_equal(call.args[1].get_data().toarray(), self.train)
+            np.testing.assert_array_equal(call.args[1].get_label(), self.y)
+        np.testing.assert_array_equal(lgb.args[1].data, self.train)
+        np.testing.assert_array_equal(lgb.args[1].label, self.y)
