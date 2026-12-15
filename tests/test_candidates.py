@@ -195,6 +195,22 @@ class CandidateTests(unittest.TestCase):
                 np.testing.assert_array_equal(model.predict_proba(original.iloc[:17]),
                                               model.predict_proba(altered.iloc[:17]))
 
+    def test_candidate_fit_and_prediction_features_agree(self):
+        rows = self.population().iloc[[8, 2, 14, 0, 18, 4, 10, 6, 12, 16, 20, 22, 1, 3, 5, 7]].copy()
+        original = rows.copy(deep=True)
+        batch = cand.features(rows, rows)
+        individual = pd.concat([cand.features(rows.iloc[[i]], rows) for i in range(len(rows))])
+        pd.testing.assert_frame_equal(batch, individual)
+        self.assertFalse({"HTHG", "HTAG", "y_ht_draw"} & set(batch.columns))
+        for name in cand.SETTINGS:
+            with self.subTest(candidate=name):
+                with patch.object(cand, "_fit_binary", wraps=cand._fit_binary) as fit:
+                    model = cand.fit_candidate(name, batch, rows)
+                np.testing.assert_array_equal(fit.call_args_list[0].args[0],
+                                              model.transformer_.transform(individual))
+                np.testing.assert_array_equal(model.predict_proba(batch), model.predict_proba(individual))
+        pd.testing.assert_frame_equal(rows, original)
+
 
 if __name__ == "__main__":
     unittest.main()
