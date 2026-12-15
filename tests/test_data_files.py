@@ -410,6 +410,11 @@ class ReportedMetadata(unittest.TestCase):
     def test_reported_train_validation_dates_are_disjoint(self):
         self.assertLess(self.summary["train_period"].split()[-1], self.summary["val_period"].split()[0])
 
+    # The metrics report 2022-04-30 on both sides.
+    @unittest.expectedFailure
+    def test_reported_validation_test_dates_are_disjoint(self):
+        self.assertLess(self.summary["val_period"].split()[-1], self.summary["test_period"].split()[0])
+
 
 class ReferenceReplay(unittest.TestCase):
     """Replay saved artifacts. Never fit a model or persist the reconstructed history."""
