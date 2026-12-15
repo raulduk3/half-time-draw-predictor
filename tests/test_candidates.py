@@ -179,6 +179,22 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(certain.conditional_fit_rows_, 0)
         np.testing.assert_allclose(certain.predict_proba(X), 1 - 1e-9)
 
+    def test_each_candidate_ignores_current_and_future_results(self):
+        rows = self.population()
+        same_day = pd.DataFrame([self.fixture(rows.loc[16, "Date"], HomeTeam="Other", AwayTeam="Team0")])
+        history = pd.concat([rows, same_day], ignore_index=True)
+        changed = history.copy(deep=True)
+        changed.loc[changed.Date >= rows.loc[16, "Date"], ["HTHG", "HTAG"]] = [8, 7]
+        original = cand.features(rows, history)
+        altered = cand.features(rows, changed)
+        pd.testing.assert_frame_equal(original.iloc[:17], altered.iloc[:17])
+        self.assertFalse(original.iloc[17:][cand.TEAM_COLUMNS].equals(altered.iloc[17:][cand.TEAM_COLUMNS]))
+        for name in cand.SETTINGS:
+            with self.subTest(candidate=name):
+                model = cand.fit_candidate(name, original.iloc[:12], rows.iloc[:12])
+                np.testing.assert_array_equal(model.predict_proba(original.iloc[:17]),
+                                              model.predict_proba(altered.iloc[:17]))
+
 
 if __name__ == "__main__":
     unittest.main()
