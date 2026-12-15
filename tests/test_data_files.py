@@ -517,6 +517,11 @@ class ReferenceReplay(unittest.TestCase):
         self.assertEqual(self.full_features, self.predictor.feat_b)
         self.assertFalse(set(self.full_features) & (API_PRICES | set(SCORES) | {"n_bookmakers", steps.TARGET}))
 
+    def test_reference_feature_selection_is_unchanged_without_test_rows(self):
+        changed = sorted(set(self.full_features) ^ set(self.before_test_features))
+        _evidence(test_effect=changed, count=len(changed))
+        self.assertEqual(self.before_test_features, self.full_features)
+
     def prediction_inputs(self, p):
         matches = self.test_rows
         positions = np.flatnonzero((matches.Date == "2024-08-18") & (matches.league == "E0")
