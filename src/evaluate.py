@@ -47,5 +47,25 @@ def prepare(train, validation, test, models):
     reserved = {*KEYS, *BASELINES, "season", "market", "split"}
     if not models or len(set(models)) != len(models) or reserved.intersection(models):
         raise ValueError("Supply unique model names distinct from the input fields and baselines")
-    return (_validate(train, []), _validate(validation, ["market"]),
-            _validate(test, ["market", *models]))
+    train = _validate(train, [])
+    validation = _validate(validation, ["market"])
+    test = _validate(test, ["market", *models])
+    if pd.concat([train.match, validation.match, test.match]).duplicated().any():
+        raise ValueError("Match identifiers overlap across partitions")
+    overlaps = {}
+    for name, left, right in [("train/validation", train, validation),
+                              ("validation/test", validation, test)]:
+        end = left.date.max()
+        if end > right.date.min():
+            raise ValueError(f"Out-of-order dates at {name}")
+        if end == right.date.min():
+            overlaps[name] = end.date().isoformat()
+    return Partitions(train, validation, test, overlaps)
+
+
+@dataclass
+class Partitions:
+    train: pd.DataFrame
+    validation: pd.DataFrame
+    test: pd.DataFrame
+    overlaps: dict[str, str]

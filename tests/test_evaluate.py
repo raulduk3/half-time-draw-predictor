@@ -43,3 +43,20 @@ class InputTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ev.prepare(train, val, test, ["result"])
 
+
+    def test_partitions_reject_shared_matches_and_flag_shared_dates(self):
+        train, val, test = tables()
+        for i, j in [(0, 1), (0, 2), (1, 2)]:
+            left, right = (train, val, test)[i], (train, val, test)[j]
+            right.loc[0, "match"] = left.match.iloc[0]
+            with self.assertRaises(ValueError):
+                ev.prepare(train, val, test, ["A"])
+            train, val, test = tables()
+        val.loc[0, "date"] = train.date.max()
+        test.loc[0, "date"] = val.date.max()
+        data = ev.prepare(train, val, test, ["A"])
+        self.assertEqual(data.overlaps, {"train/validation": "2020-01-04",
+                                         "validation/test": "2021-01-04"})
+        test.loc[0, "date"] = train.date.min()
+        with self.assertRaises(ValueError):
+            ev.prepare(train, val, test, ["A"])
