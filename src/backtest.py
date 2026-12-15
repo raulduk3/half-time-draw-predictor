@@ -33,3 +33,25 @@ def settle(rows, forecast):
     result["net"] = stake * np.where(result.draw, prices - 1, -1.)
     result["stress"] = stake * np.where(result.draw, (prices - 1) * .98, -1.)
     return result.loc[complete].reset_index(drop=True)
+
+
+def daily(ledger):
+    """Settle one UTC kickoff date together so fixture order cannot change drawdown."""
+    date = pd.to_datetime(ledger.commence_time, utc=True).dt.normalize()
+    if date.isna().any():
+        raise ValueError("Missing kickoff")
+    return ledger.groupby(date, sort=True)[["stake", "net", "stress"]].sum()
+
+
+def totals(days, indices):
+    amounts = days.stake.to_numpy()[indices].sum(axis=1)
+    curve = days.net.to_numpy()[indices].cumsum(axis=1)
+    net = curve[:, -1]
+    high = np.maximum.accumulate(np.maximum(curve, 0), axis=1)
+    return {
+        "stake": amounts,
+        "net": net,
+        "return": np.divide(net, amounts, out=np.full(len(indices), np.nan), where=amounts > 0),
+        "drawdown": (high - curve).max(axis=1),
+        "stress": days.stress.to_numpy()[indices].sum(axis=1),
+    }

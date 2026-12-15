@@ -28,3 +28,17 @@ class BacktestTests(unittest.TestCase):
         np.testing.assert_allclose(settled.stress, [1.47, -1., 0.])
         with self.assertRaises(ValueError):
             bt.settle(pd.concat([rows, rows]), "forecast")
+
+    def test_returns_and_drawdown_match_hand_ledger(self):
+        ledger = pd.DataFrame({"commence_time": ["2023-01-01", "2023-01-02", "2023-01-02",
+                                                "2023-01-03", "2023-01-04"],
+                               "stake": [1, 1, 1, 1, 0], "net": [1.5, -1., -1., 1., 0.],
+                               "stress": [1.47, -1., -1., .98, 0.]})
+        sample = bt.daily(ledger)
+        totals = bt.totals(sample, np.array([[0, 1, 2, 3], [3, 3, 3, 3]]))
+        self.assertEqual(totals["stake"].tolist(), [4, 0])
+        self.assertEqual(totals["net"].tolist(), [.5, 0.])
+        self.assertAlmostEqual(totals["return"][0], .125)
+        self.assertAlmostEqual(totals["stress"][0], .45)
+        self.assertEqual(totals["drawdown"].tolist(), [2., 0.])
+        self.assertTrue(np.isnan(totals["return"][1]))
