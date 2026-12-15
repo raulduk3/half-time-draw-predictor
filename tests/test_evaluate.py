@@ -103,3 +103,12 @@ class InputTests(unittest.TestCase):
             curve = ev.fit_market(data.validation)
             np.testing.assert_allclose(curve.X_thresholds_, [.2, .3, .4, .5])
             np.testing.assert_allclose(curve.y_thresholds_, [0, .5, .5, 1])
+
+
+class MetricTests(unittest.TestCase):
+    def test_auc_matches_hand_ranked_pairs(self):
+        # The positive at .9 beats two negatives. The one at .3 ties one.
+        negative = np.array([[1, 1, 0]])
+        positive = np.array([[1, 0, 1]])
+        self.assertEqual(ev.auc(negative, positive)[0], (2 + .5) / 4)
+        self.assertEqual(ev.auc(np.array([[2]]), np.array([[2]]))[0], .5)

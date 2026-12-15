@@ -100,3 +100,14 @@ def forecasts(data):
     test["Market"] = np.clip(curve.predict(test.market), .01, .99)
     return test, fallback
 
+
+def _ratio(numerator, denominator):
+    return np.divide(numerator, denominator, out=np.full_like(numerator, np.nan, dtype=float),
+                     where=denominator != 0)
+
+
+def auc(negative, positive):
+    """Rows are samples. Columns count outcomes at distinct ascending probabilities."""
+    below = np.cumsum(negative, axis=1) - negative
+    wins = (positive * (below + .5 * negative)).sum(axis=1)
+    return _ratio(wins, negative.sum(axis=1) * positive.sum(axis=1))
