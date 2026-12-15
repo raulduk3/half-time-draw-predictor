@@ -203,3 +203,15 @@ class IntervalTests(unittest.TestCase):
         empty = ev.interval(scores["observed"][:, 0])
         self.assertEqual(empty.valid, 0)
         self.assertTrue(np.isnan([empty.value, empty.low, empty.high]).all())
+
+    def test_best_baseline_respects_metric_direction_and_ties(self):
+        scores = {"Constant": {"AUC": [.5], "Brier": [.25], "Log loss": [.7]},
+                  "League": {"AUC": [.5], "Brier": [.23], "Log loss": [.68]},
+                  "Market": {"AUC": [.4], "Brier": [.24], "Log loss": [.67]},
+                  "A": {"AUC": [.9], "Brier": [.1], "Log loss": [.3]}}
+        self.assertEqual(ev.best_baselines(scores, "AUC"), ["Constant", "League"])
+        self.assertEqual(ev.best_baselines(scores, "Brier"), ["League"])
+        self.assertEqual(ev.best_baselines(scores, "Log loss"), ["Market"])
+        for name in ev.BASELINES:
+            scores[name]["AUC"] = [np.nan]
+        self.assertEqual(ev.best_baselines(scores, "AUC"), [])

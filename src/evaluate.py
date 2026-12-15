@@ -205,3 +205,12 @@ def interval(values):
     low, high = np.percentile(valid, [2.5, 97.5], method="linear") if valid.size else (np.nan, np.nan)
     return Estimate(values[0], low, high, len(valid))
 
+
+def _best(values, metric):
+    return (np.max if metric == "AUC" else np.min)(values, axis=0)
+
+
+def best_baselines(scores, metric):
+    values = np.array([scores[name][metric][0] for name in BASELINES])
+    best = _best(values, metric)
+    return [name for name, value in zip(BASELINES, values) if np.isclose(value, best, rtol=0, atol=1e-14)]
