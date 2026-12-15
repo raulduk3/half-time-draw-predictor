@@ -237,6 +237,16 @@ class FeatureTimeTests(unittest.TestCase):
         np.testing.assert_array_equal(original[:6], perturbed[:6])
         self.assertFalse(np.array_equal(original[6:], perturbed[6:]))
 
+    @unittest.expectedFailure
+    def test_same_day_elo_ratings_exclude_other_results(self):
+        # Unmarked focused run failed: row 6 Elo difference changed
+        # 10.893558297497975 -> -21.106441702502025 after same-day row 5 changed.
+        matches = _short_history()
+        changed = matches.copy()
+        changed.loc[5, ["HTHG", "HTAG"]] = [0, 9]
+        original, perturbed = self._rating_inputs(matches), self._rating_inputs(changed)
+        np.testing.assert_array_equal(original[:7], perturbed[:7])
+
 
 if __name__ == "__main__":
     unittest.main()
