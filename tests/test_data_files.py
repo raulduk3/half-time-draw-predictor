@@ -264,6 +264,30 @@ class _StoredRules:
                      "cross_league_date_team_groups": cross_leagues, "examples": _sample(self.frame, duplicate)},
                     [f"{int(duplicate.sum())} rows repeat a match key"] if duplicate.any() else [])
 
+    def test_match_dates_do_not_exceed_raw_results(self):
+        raw, _ = _raw_matches()
+        maximum = raw.Date.max()
+        failures = []
+        global_bad = self.frame.Date.isna() | self.frame.Date.gt(maximum)
+        if global_bad.any():
+            failures.append(f"{int(global_bad.sum())} missing or later-than-raw dates")
+        counts, gaps = {}, []
+        if "league" in self.frame:
+            for league, group in self.frame.groupby("league"):
+                source = raw.loc[raw.league.eq(league)]
+                if source.empty:
+                    gaps.append(league)
+                    continue
+                bad = group.Date.gt(source.Date.max())
+                counts[league] = {"rows": len(group), "raw_latest": source.Date.max(), "later_rows": int(bad.sum())}
+                if bad.any():
+                    failures.append(f"{league}: {int(bad.sum())} dates exceed league raw results")
+        else:
+            gaps.append("stored league absent; per-league date comparison unavailable")
+        self.finish({"raw_latest": maximum, "dataset_latest": self.frame.Date.max(),
+                     "global_bad_dates": int(global_bad.sum()), "league_counts": counts,
+                     "unavailable_league_sources": gaps}, failures)
+
 
 def _stored_case(name, relative):
     # Wrap the method so expectedFailure cannot affect another dataset.
