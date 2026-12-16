@@ -35,6 +35,40 @@ Every rule had a negative total when the net payout on wins fell by 2%.
 See [the experiment report](STAGE3.md) for the data checks, selection, fixed stake rule and all group results.
 Reproduce these rows from the saved forecasts with `source .venv/bin/activate && python -m src.experiments report`.
 
+## Scoreless first halves
+
+The target here is 0–0. The direct benchmark uses the two first-half prices for under and over 0.5 goals.
+The calibrated benchmark fits an isotonic curve on validation results. Lower Brier scores indicate smaller errors.
+These tests use separate dates within each study. Earlier project work used the same match history.
+
+| Inputs for the prior matches | Test matches | Direct | Calibrated | Price with goals and shots | Difference from direct (95% interval by date) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| First 30 minutes, shots and expected goals | 1,709 | 0.194328 | 0.193422 | 0.192828 | −0.001500 [−0.003109, +0.000286] |
+| First half, shots and shots on target | 2,315 | 0.209963 | 0.209910 | 0.209867 | −0.000096 [−0.001497, +0.001380] |
+
+Neither test showed a clear gain over the direct or calibrated market. The paper rules lost 0.55 units on 6 bets and 11.88 units on 195 bets.
+The archive lacks quote times. The replay cannot verify price availability.
+For all half-time draws, the combined model had a slightly higher error than the direct draw market in both tests.
+
+A separate test used [StatsBomb Open Data](https://github.com/statsbomb/open-data) for 342 later fixtures from the 2015/16 season.
+Shots and expected goals at 0–0 reduced the Brier score from 0.193328 to 0.192479 against prior goals alone.
+The paired interval was [−0.001505, −0.000227]. This test had no price benchmark.
+
+Read the existing ledgers with `source .venv/bin/activate && python -m src.scoreless_study report`.
+The output folder is `data/processed/scoreless/run/`. Each priced study has one test season.
+Its metrics JSON includes that period and each league, with intervals and ten calibration bins.
+The summary uses whole dates for paired Brier differences and paper returns. The detailed tables resample matches.
+
+Use these commands in a fresh checkout for the full replay. Only the first command needs public network access.
+The second and third commands refuse to replace the saved run.
+
+```sh
+source .venv/bin/activate && python -m src.scoreless_study fetch
+source .venv/bin/activate && python -m src.scoreless_study freeze
+source .venv/bin/activate && python -m src.scoreless_study settle
+source .venv/bin/activate && python -m src.scoreless_study report
+```
+
 ## Stage 2 method
 
 Reproduce the tables from the project root.
