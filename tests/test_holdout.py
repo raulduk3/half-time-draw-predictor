@@ -19,3 +19,26 @@ class HoldoutTests(unittest.TestCase):
         self.assertEqual(rows.source_row.tolist(), [5])
         self.assertAlmostEqual(rows.early.item(), .25)
         self.assertEqual(rows.commence_time.item(), pd.Timestamp("2026-04-19 17:30Z"))
+
+    def test_movement_precedes_decision(self):
+        base = {"Competition_Code": "ARG", "Home_Team": "A", "Away_Team": "B",
+                "Kickoff_UTC": "2026-04-20T19:00Z", "source": "sample.csv"}
+        for market in ("FT", "HT"):
+            for point in ("Open", "Close"):
+                key = f"Bet365_{market}_1X2_{point}_"
+                for field in ("Home", "Draw", "Away"):
+                    base[key + field] = 3.
+                base[key + "Time"] = "2026-04-20T15:00Z" if point == "Open" else "2026-04-20T18:00Z"
+        rows = []
+        for i, (ft, ht) in enumerate([("17", "18"), ("18", "18"), ("18", "17"),
+                                       ("17", "19"), ("15", "18"), ("17", "20")]):
+            row = dict(base, Match_ID=i, Home_Team=str(i), source_row=i)
+            row["Bet365_FT_1X2_Close_Time"] = f"2026-04-20T{ft}:00Z"
+            row["Bet365_HT_1X2_Close_Time"] = f"2026-04-20T{ht}:00Z"
+            row["Bet365_FT_1X2_Close_Draw"] = 1.5
+            rows.append(row)
+        out, audit = h.movement_prices(pd.DataFrame(rows))
+        self.assertEqual(out.Match_ID.tolist(), [0])
+        self.assertAlmostEqual(out.early.item(), 1/3)
+        self.assertAlmostEqual(out.late.item(), .5)
+        self.assertEqual(audit["ordered"], 1)
