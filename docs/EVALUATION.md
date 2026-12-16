@@ -35,6 +35,40 @@ Every rule had a negative total when the net payout on wins fell by 2%.
 See [the experiment report](STAGE3.md) for the data checks, selection, fixed stake rule and all group results.
 Reproduce these rows from the saved forecasts with `source .venv/bin/activate && python -m src.experiments report`.
 
+## Player statistics and half-time draws
+
+The player forecast had a higher Brier score than the calibrated half-time market.
+Validation gave the player forecast zero weight. The combined forecast therefore matched the market on every test match.
+
+| Forecast | AUC | Brier | Log loss | Brier difference from calibrated market (95% interval) |
+| --- | ---: | ---: | ---: | --- |
+| Training rate | 0.500000 | 0.238767 | 0.670512 | — |
+| League rate | 0.512957 | 0.238625 | 0.670224 | — |
+| Direct half-time market | 0.572558 | 0.235511 | 0.663784 | +0.000246 [−0.000361, +0.000848] |
+| Calibrated half-time market | 0.572560 | 0.235265 | 0.663325 | Reference |
+| Players | 0.522334 | 0.238336 | 0.669596 | +0.003071 [+0.001381, +0.004692] |
+| Players and market | 0.572560 | 0.235265 | 0.663325 | 0 [0, 0] |
+
+The model used prior shots and expected goals per start for each starter. Each starter also carried the team's past expected goals against per start.
+The archive has no period flag. Only minutes 0 through 29 supplied these features. The target includes all first-half goals.
+Full names matched within a fixture and side for 58,470 of 62,833 shots. The remaining shots count only toward team chances against.
+This can understate individual rates. The model used fixed prior means for the equivalent of ten starts.
+
+The fit used 3,152 matches through June 2023. Validation used 1,750 matches through June 2024.
+Validation selected the penalties and the player weight. Player history stopped before July 2024.
+The test used 2,782 fixtures from 2024-08-15 to 2026-02-02. Each forecast used that fixture's starters and market prices.
+The code saved forecasts before it read the test scores. Earlier studies used many of these fixtures.
+The archives lack publication times for lineups and quotes. This comparison cannot establish a live advantage.
+
+Independent Poisson goal counts gave each side a first-half score. The study simulated 20,000 halves per fixture with seed 42.
+The table uses the exact probability of equal scores under the same model. The intervals use 2,000 paired samples of match dates.
+
+Run `source .venv/bin/activate && python -m src.player_study report` for the saved ledger.
+Read `data/processed/player_simulation/freeze.json` for periods, coverage, settings and hashes.
+The report writes group scores and calibration bins to `data/processed/player_simulation/metrics.json`.
+On a fresh copy with the pinned local data, run the same command with `freeze`, then `settle`, then `report`.
+The checks are in `tests/test_player_simulation.py`.
+
 ## Changes to the starting team
 
 A regular started at least four of the previous five available league matches in the same season.
