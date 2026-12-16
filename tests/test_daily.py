@@ -1,0 +1,31 @@
+import unittest
+from unittest.mock import patch
+
+import pandas as pd
+
+from src.half_models import FirstHalf, KEY, SCORES
+
+
+class DailyTests(unittest.TestCase):
+    def test_external_forecast(self):
+        x = pd.DataFrame([
+            ["2020-08-01", "D1", "Home", "Away", 1, 0, 2, 1, False],
+            ["2020-08-02", "D1", "Away", "Home", 0, 1, 2, 1, False],
+        ], columns=KEY + SCORES + ["ft_only"])
+        x.Date = pd.to_datetime(x.Date)
+        cutoff = pd.Timestamp("2021-01-01")
+        with patch("src.half_models.DixonColes") as dc:
+            dc.return_value.fit.return_value.predict_draw_proba.return_value = .4
+            model = FirstHalf(x, cutoff)
+            p = model.predict("D1", "Home", "Away", cutoff)
+            # Both venue ratios equal one. Each side has a 0.5 first-half rate.
+            self.assertAlmostEqual(p["venue_poisson"], .4657596075936404)
+            self.assertEqual(p["ht_dixon_coles"], .4)
+            self.assertEqual(model.predict("D1", "Unknown", "Away", cutoff), {})
+            for league, day in [("E0", cutoff), ("D1", x.Date.max())]:
+                with self.assertRaises(ValueError):
+                    model.predict(league, "Home", "Away", day)
+            for bad in (x.assign(ft_only=True), x.assign(Date=cutoff), x.assign(HTHG=3),
+                        x.assign(HTAG=None), pd.concat([x, x])):
+                with self.assertRaises(ValueError):
+                    FirstHalf(bad, cutoff)
