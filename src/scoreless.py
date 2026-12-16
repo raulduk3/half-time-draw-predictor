@@ -64,6 +64,7 @@ def prior_form(games, stats):
         raise ValueError("Missing or repeated fixture")
     names = [f"{side}_{stat}_{use}" for side in ("home", "away")
              for stat in stats for use in ("for", "against")]
+    names.extend(["home_history", "away_history"])
     columns = [f"{side}_{stat}" for stat in stats for side in ("home", "away")]
     form = games[KEY + columns].copy()
     form["Date"] = pd.to_datetime(form.Date).dt.normalize()
@@ -77,17 +78,19 @@ def prior_form(games, stats):
             _, league, home, away, *actual = values
             means = totals[league] / np.maximum(counts[league], 1)
             features = []
+            coverage = []
             for team in (home, away):
                 history = histories[league, team]
                 while history and (date - history[0][0]).days > 365:
                     history.popleft()
                 past = np.array([v for _, v in history]).reshape(-1, len(columns))
                 n = np.isfinite(past).sum(axis=0)
+                coverage.append(np.isfinite(past).all(axis=1).sum())
                 features.extend((np.nansum(past, axis=0) + 4 * means) / (n + 4))
                 actual = np.array(actual, dtype=float)
                 updates.append((history, league, actual))
                 actual = actual.reshape(-1, 2)[:, ::-1].ravel()
-            records.append([date, league, home, away, *features])
+            records.append([date, league, home, away, *features, *coverage])
         for history, league, actual in updates:
             history.append((date, actual))
             totals[league] += np.nan_to_num(actual)
