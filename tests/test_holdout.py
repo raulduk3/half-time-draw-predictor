@@ -42,3 +42,9 @@ class HoldoutTests(unittest.TestCase):
         self.assertAlmostEqual(out.early.item(), 1/3)
         self.assertAlmostEqual(out.late.item(), .5)
         self.assertEqual(audit["ordered"], 1)
+
+    def test_independent_dates(self):
+        times = pd.Series(pd.to_datetime(["2026-02-22T20:00Z", "2026-03-02T23:59Z",
+                                         "2026-03-03T00:00Z", "2026-12-14T23:59Z",
+                                         "2026-12-15T00:00Z"], utc=True))
+        self.assertEqual(h.independent(times).tolist(), [False, False, True, True, False])
