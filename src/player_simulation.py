@@ -74,12 +74,11 @@ def draw_probability(home, away):
 
 
 def simulate(home, away, repeats=20_000, seed=42):
-    """Draw independent first-half goals in batches to bound memory use."""
-    rng = np.random.default_rng(seed)
+    """Give each row a separate random stream so other rates cannot affect it."""
     rates = np.column_stack((home, away))
     draws = np.empty(len(rates))
-    for start in range(0, len(rates), 64):
-        batch = rates[start:start+64]
-        scores = rng.poisson(batch, size=(repeats, *batch.shape))
-        draws[start:start+64] = (scores[:, :, 0] == scores[:, :, 1]).mean(axis=0)
+    for i, pair in enumerate(rates):
+        rng = np.random.default_rng([seed, i])
+        scores = rng.poisson(pair, size=(repeats, 2))
+        draws[i] = (scores[:, 0] == scores[:, 1]).mean()
     return draws

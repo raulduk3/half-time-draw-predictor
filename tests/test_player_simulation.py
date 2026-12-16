@@ -55,3 +55,34 @@ class PlayerTests(unittest.TestCase):
         np.testing.assert_allclose(sample, exact, atol=.006, rtol=0)
         with self.assertRaises(ValueError):
             sim.draw_probability([-1], [.2])
+
+    def test_player_holdout(self):
+        from src import player_study as study
+
+        rows = []
+        for i, year in enumerate([2021, 2021, 2022, 2022, 2023, 2023, 2024, 2025]):
+            row = dict(Date=pd.Timestamp(year, 8, i+1), league="E0", HomeTeam="A",
+                       AwayTeam="B", match=str(i), market=.36 + .03*i)
+            row["market_logit"] = np.log(row["market"] / (1 - row["market"]))
+            for side in ["home", "away"]:
+                row.update({side+"_xg": .35+i/80, side+"_shots": 3+i/10,
+                            side+"_against": .3+i/30, side+"_known": 10})
+            rows.append(row)
+        frame = pd.DataFrame(rows)
+        scores = frame[study.KEY].assign(HTHG=[0, 1, 0, 1, 1, 1, 1, 1], HTAG=[0, 0, 1, 1, 0, 1, 1, 1])
+        scores["result"] = scores.HTHG.eq(scores.HTAG).astype(int)
+        dev = scores.iloc[:6]
+        first, settings = study.forecasts(frame, dev)
+        self.assertEqual(first.match.tolist(), ["6", "7"])
+        self.assertTrue({"result", "HTHG", "HTAG"}.isdisjoint(first))
+        self.assertTrue(0 <= settings["player_weight"] <= 1)
+        frame.loc[7, ["market_logit", "home_xg"]] = [1., 1.]
+        second, changed = study.forecasts(frame, dev)
+        self.assertEqual(settings, changed)
+        pd.testing.assert_series_equal(first.iloc[0], second.iloc[0])
+        with self.assertRaises(ValueError):
+            study.forecasts(frame, scores)
+        with self.assertRaises(ValueError):
+            study.forecasts(frame.assign(result=0), dev)
+        with self.assertRaises(ValueError):
+            study.forecasts(frame.assign(match="same"), dev)
