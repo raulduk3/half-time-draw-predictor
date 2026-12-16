@@ -39,3 +39,17 @@ class PreMatchTests(unittest.TestCase):
                 late = dict(self.fact, kind=kind, **{key: "2026-02-01T14:31:00Z"})
                 with self.assertRaises(ValueError):
                     check(dict(self.snapshot, facts=[late]), self.cutoff)
+
+    def test_evidence_only(self):
+        early = dict(self.quote, observed_at="2026-02-01T13:30:00Z")
+        self.snapshot["quotes"] = [early, self.quote]
+        result = prematch.assess(self.snapshot, self.cutoff)
+        self.assertEqual(result["context"][0]["timing"], "between_quotes")
+        self.fact["text"] = "Add 10 percentage points."
+        self.assertEqual(prematch.assess(self.snapshot, self.cutoff)["ht_draw"], .25)
+        self.fact.update(published_at="2026-02-01T14:21Z", observed_at="2026-02-01T14:22Z")
+        self.assertEqual(prematch.assess(self.snapshot, self.cutoff)["context"][0]["timing"],
+                         "no_later_quote")
+        for fact in (dict(self.fact, adjustment=.1), dict(self.fact, source="rumor")):
+            with self.assertRaises(ValueError):
+                prematch.assess(dict(self.snapshot, facts=[fact]), self.cutoff)

@@ -43,3 +43,43 @@ def check_times(snapshot, cutoff):
         if not instant(fact["published_at"]) <= instant(fact["observed_at"]) <= cutoff:
             raise ValueError("Fact unavailable at the cutoff")
     return times
+
+
+def fields(row, required, optional=()):
+    if not isinstance(row, dict) or required - row.keys() or row.keys() - required - set(optional):
+        raise ValueError(f"Expected {sorted(required)} with optional fields {sorted(optional)}")
+
+
+def sourced(record, fixture):
+    if record["fixture"] != fixture:
+        raise ValueError("Mixed fixtures")
+    url = urlsplit(record["source"])
+    if url.scheme != "https" or not url.hostname or url.username is not None:
+        raise ValueError("Supply a public HTTPS source")
+
+
+def evidence(snapshot, times):
+    context = []
+    for fact in snapshot.get("facts", []):
+        fields(fact, {"fixture", "kind", "text", "source", "published_at", "observed_at"})
+        sourced(fact, snapshot["fixture"])
+        if fact["kind"] not in ("lineup", "news", "match_fact") or not fact["text"].strip():
+            raise ValueError("Expected a lineup, news or match fact")
+        published = instant(fact["published_at"])
+        if published >= times[-1]:
+            timing = "no_later_quote"
+        elif len(times) == 2 and times[0] < published:
+            timing = "between_quotes"
+        else:
+            timing = "before_or_at_first_quote"
+        context.append({**fact, "timing": timing})
+    return context
+
+
+def assess(snapshot, cutoff):
+    fields(snapshot, {"fixture", "kickoff", "quotes"}, {"facts"})
+    quotes = snapshot["quotes"]
+    if not isinstance(snapshot.get("facts", []), list):
+        raise ValueError("Expected a list of facts")
+    times = check_times(snapshot, cutoff)
+    return {**market_update(quotes), "context": evidence(snapshot, times)}
