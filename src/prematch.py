@@ -135,7 +135,7 @@ def main():
         parser.error("--with-quotes requires --fpl")
     try:
         from src import model_panel
-        news = None
+        news = sheet = None
         if args.series or args.kalshi:
             from src import live_prices
             if args.series:
@@ -149,7 +149,9 @@ def main():
                 print(json.dumps({**news, "recommendation": "NO BET",
                                   "reason": "No half-time prices supplied."}))
                 return 0
-            snapshot = live_teams.attach(json.load(sys.stdin), news)
+            supplied = json.load(sys.stdin)
+            sheet = supplied.pop("confirmed", None)
+            snapshot = live_teams.attach(supplied, news)
         else:
             snapshot = json.load(sys.stdin)
         now = datetime.now(UTC)
@@ -161,6 +163,10 @@ def main():
         if news:
             result["availability"] = news["availability"]
             result["fixture_source"] = news["fixture_source"]
+            result["prior"] = news["prior"]
+            if sheet is not None:
+                result["confirmed"] = sheet
+                result["changes"] = live_teams.compare_sheet(sheet, news, cutoff)
         panel = model_panel.diagnostic(result, replay=args.replay is not None,
                                        availability=result.get("availability"))
         price = snapshot["quotes"][-1]["ht_1x2"][1]

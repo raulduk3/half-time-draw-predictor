@@ -28,6 +28,29 @@ class LivePanelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             assess(live_teams.attach(snapshot, news), now - timedelta(minutes=5))
 
+        players = [dict(id=i, element_type=4, team=1 if i < 12 else 2, web_name=str(i))
+                   for i in range(1, 25)]
+        calendar = [dict(match, finished=True, event=n, id=n, kickoff_time=f"2026-11-{n:02d}T15:00Z")
+                    for n in range(1, 6)]
+        # A current fixture must never cause a call for its gameweek's player statistics.
+        calendar.append(dict(match, event=6, finished=True))
+        def load_round(n):
+            self.assertIn(n, range(1, 6))
+            return {"elements": [dict(id=i, stats={"starts": 1}, explain=[{"fixture": n}])
+                                 for i in range(1, 23)]}
+        news["prior"] = live_teams.recent_starters(dict(match, event=6), calendar,
+                                                    {"elements": players}, now, load_round)
+        news["squad_ids"] = dict(home=list(range(1, 12)), away=list(range(12, 25)))
+        sheet = dict(fixture=news["fixture"], source="https://example.org/club",
+                     observed_at=now.isoformat(), published_at=now.isoformat(),
+                     home=list(range(1, 12)), away=list(range(13, 24)))
+        changes = live_teams.compare_sheet(sheet, news, now)
+        self.assertEqual(changes["features"]["absent_attack"], 1)
+        with self.assertRaises(ValueError):
+            live_teams.compare_sheet(sheet, news, now - timedelta(minutes=1))
+        with self.assertRaises(ValueError):
+            live_teams.compare_sheet(dict(sheet, away=[12] * 11), news, now)
+
         from src.live_prices import snapshot as prices
         ticker, full = "KXEPL1H-ABC", "KXEPLGAME-ABC"
         details = dict(main_game_event_ticker=full, status="not_started", league="EPL",

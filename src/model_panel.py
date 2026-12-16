@@ -78,6 +78,12 @@ def diagnostic(result, *, replay=False, availability=None):
         inputs = inputs.assign(**availability)
         values["injuries"] = float(predict(inputs, PARAMETERS["england"]["injuries"])[0])
         notes.append("FPL counts are diagnostic only. The injury model increased test error.")
+    if result.get("changes"):
+        inputs = inputs.assign(**result["changes"]["features"])
+        values["lineup"] = float(predict(inputs, PARAMETERS["all"]["lineup"])[0])
+        if "injuries" in values:
+            values["joint"] = float(predict(inputs, PARAMETERS["england"]["joint"])[0])
+        notes.append("Live FPL roles are broader than historical positions. Lineup estimates are diagnostic.")
     ft = result["quotes"][-1].get("ft_1x2")
     if ft is None:
         notes.append("Full-time prices unavailable.")
