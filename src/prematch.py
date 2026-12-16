@@ -22,3 +22,24 @@ def market_update(quotes):
     previous = draw_probability(quotes[0]["ht_1x2"]) if len(quotes) == 2 else None
     return {"ht_draw": current, "previous_ht_draw": previous,
             "change_pp": None if previous is None else 100 * (current - previous)}
+
+
+def instant(value):
+    if not isinstance(value, str) or "T" not in value:
+        raise ValueError("Supply a timestamp with a UTC offset")
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        raise ValueError("Missing UTC offset")
+    return stamp.astimezone(UTC)
+
+
+def check_times(snapshot, cutoff):
+    if cutoff.tzinfo is None or cutoff >= instant(snapshot["kickoff"]):
+        raise ValueError("The assessment must precede kickoff")
+    times = [instant(q["observed_at"]) for q in snapshot["quotes"]]
+    if not times or times[-1] > cutoff or any(a >= b for a, b in zip(times, times[1:])):
+        raise ValueError("Quotes must be in time order and available by the cutoff")
+    for fact in snapshot.get("facts", []):
+        if not instant(fact["published_at"]) <= instant(fact["observed_at"]) <= cutoff:
+            raise ValueError("Fact unavailable at the cutoff")
+    return times

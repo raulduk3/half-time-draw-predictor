@@ -13,3 +13,29 @@ class PreMatchTests(unittest.TestCase):
         self.assertEqual(result["previous_ht_draw"], .25)
         self.assertAlmostEqual(result["ht_draw"], 2 / 7)
         self.assertAlmostEqual(result["change_pp"], 100 / 28)
+
+    def setUp(self):
+        self.cutoff = prematch.instant("2026-02-01T14:30:00Z")
+        self.quote = dict(fixture="A-B", book="sample", source="https://example.org/prices",
+                          ht_1x2=[2, 4, 4], observed_at="2026-02-01T14:20:00Z")
+        self.fact = dict(fixture="A-B", kind="lineup", text="Team A confirmed its lineup.",
+                         source="https://example.org/club", published_at="2026-02-01T14:00:00Z",
+                         observed_at="2026-02-01T14:05:00Z")
+        self.snapshot = dict(fixture="A-B", kickoff="2026-02-01T16:00:00+01:00",
+                             quotes=[self.quote], facts=[self.fact])
+
+    def test_pre_match_only(self):
+        check = prematch.check_times
+        check(self.snapshot, self.cutoff)
+        with self.assertRaises(ValueError):
+            check(self.snapshot, prematch.instant("2026-02-01T15:00:00Z"))
+        for quote in [dict(self.quote, observed_at=t) for t in
+                      ("2026-02-01T14:31:00Z", "2026-02-01T14:00:00", "2026-02-01T14:20:00Z",
+                       "2026-02-01T13:20:00Z")]:
+            with self.assertRaises(ValueError):
+                check(dict(self.snapshot, quotes=[self.quote, quote]), self.cutoff)
+        for kind in ("lineup", "news"):
+            for key in ("published_at", "observed_at"):
+                late = dict(self.fact, kind=kind, **{key: "2026-02-01T14:31:00Z"})
+                with self.assertRaises(ValueError):
+                    check(dict(self.snapshot, facts=[late]), self.cutoff)
