@@ -1,0 +1,39 @@
+{
+  "primary": "opening / Adjusted",
+  "drift": {
+    "events": 5815,
+    "last_kickoff": "2026-02-22 20:00:00+00:00",
+    "slope": 1.0358874143151493,
+    "intercept": -0.008073631390147523
+  },
+  "opening_raw": 3318,
+  "movement": {
+    "raw": 144,
+    "distinct_ids": 135,
+    "later_pairs": 96,
+    "separate_competitions": 71,
+    "changed_ht_draw": 69,
+    "ordered": 50
+  },
+  "seed": 42,
+  "repeats": 2000,
+  "criterion": "95% lower limits above zero for net units and stressed units",
+  "files": {
+    "opening": {
+      "sha256": "48a8ca29e5de8c09cd6fccf1e128584549160576cb340400d9206a5196579375",
+      "fixtures": 3088,
+      "bets": {
+        "Market": 51,
+        "Adjusted": 46
+      }
+    },
+    "movement": {
+      "sha256": "62dcf6b1eb97cccf4f7b8a70fcba7996d1d0182d2116be727fc98038ce9a3a6c",
+      "fixtures": 50,
+      "bets": {
+        "Market": 8,
+        "Adjusted": 5
+      }
+    }
+  }
+}

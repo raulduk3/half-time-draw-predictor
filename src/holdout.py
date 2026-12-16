@@ -141,7 +141,7 @@ def freeze():
     archive = QUOTE_FOLDER / "historical_h2h_odds.json"
     inputs = json.loads((RUN / "selection.json").read_text())["inputs"]
     for path in (val_path, archive):
-        if digest(path) != inputs[str(path)]:
+        if digest(path) != inputs[str(path.resolve().relative_to(Path.cwd()))]:
             raise ValueError(f"Stage 3 input changed: {path}")
     validation = pd.read_parquet(val_path)
     if validation.Date.max() >= pd.Timestamp("2022-04-30"):
