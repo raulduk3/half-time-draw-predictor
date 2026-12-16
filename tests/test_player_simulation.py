@@ -40,3 +40,18 @@ class PlayerTests(unittest.TestCase):
         changed = sim.prior_stats(starts, linked, chances)
         pd.testing.assert_frame_equal(prior.iloc[:3], changed.iloc[:3])
         self.assertAlmostEqual(changed.iloc[-1].xg, .2)
+
+    def test_half_draw_simulation(self):
+        home = np.array([0., 0., 1., .6])
+        away = np.array([0., np.log(2), 1., .3])
+        exact = sim.draw_probability(home, away)
+        # Sum P(H=k) * P(A=k) directly for the two nontrivial cases.
+        from math import exp, factorial
+        def series(h, a):
+            return exp(-h-a) * sum((h*a)**k / factorial(k)**2 for k in range(20))
+        np.testing.assert_allclose(exact, [1., .5, series(1, 1), series(.6, .3)], atol=1e-12, rtol=0)
+        sample = sim.simulate(home, away, 100_000)
+        np.testing.assert_array_equal(sample, sim.simulate(home, away, 100_000))
+        np.testing.assert_allclose(sample, exact, atol=.006, rtol=0)
+        with self.assertRaises(ValueError):
+            sim.draw_probability([-1], [.2])

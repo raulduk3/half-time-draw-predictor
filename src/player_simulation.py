@@ -63,3 +63,23 @@ def lineup_features(starters, prior):
     wide = sides.unstack("side")
     wide.columns = [f"{side}_{stat}" for stat, side in wide.columns]
     return wide.reset_index()
+
+
+def draw_probability(home, away):
+    """Sum P(H=k) P(A=k) over every tied score via the Bessel series."""
+    h, a = np.asarray(home, float), np.asarray(away, float)
+    if h.shape != a.shape or not np.isfinite(h+a).all() or (h < 0).any() or (a < 0).any():
+        raise ValueError("Expected paired nonnegative goal rates")
+    return np.exp(-h-a) * np.i0(2 * np.sqrt(h*a))
+
+
+def simulate(home, away, repeats=20_000, seed=42):
+    """Draw independent first-half goals in batches to bound memory use."""
+    rng = np.random.default_rng(seed)
+    rates = np.column_stack((home, away))
+    draws = np.empty(len(rates))
+    for start in range(0, len(rates), 64):
+        batch = rates[start:start+64]
+        scores = rng.poisson(batch, size=(repeats, *batch.shape))
+        draws[start:start+64] = (scores[:, :, 0] == scores[:, :, 1]).mean(axis=0)
+    return draws
