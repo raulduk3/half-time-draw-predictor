@@ -4,6 +4,22 @@ Estimate the probability that a soccer match will be level at half-time. The pre
 
 The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
 
+## One pre-match check
+
+Ask an agent to use [half-time-check](.agents/skills/half-time-check/SKILL.md) for one fixture. The agent supplies prices and timestamped facts. The command reads one JSON object from standard input. It has no network or account access.
+
+Try the synthetic example from the repository root.
+
+```sh
+source .venv/bin/activate && python -m src.prematch --replay 2026-02-01T14:30:00Z < .agents/skills/half-time-check/example.json
+```
+
+For a live check, omit `--replay`. Supply one or two quotes from the same bookmaker. Use home, draw and away order. Use actual observation times with UTC offsets. The command checks the supplied times and fixture identifiers. It cannot authenticate a source or timestamp.
+
+The primary estimate comes from the last direct half-time price group after proportional margin removal. The change uses percentage points. A single quote has no change estimate. The optional full-time quote supplies a separate Stage 3 A reference. News and lineup text have no numerical weight.
+
+Stage 3 A used training dates through 2018-08-18 and validation dates from 2018-08-19 through 2022-04-29. The command uses only its two frozen parameters. It rejects quotes through the validation end date and accepts no outcome fields. It reads no match history. For an independent evaluation, save the inputs and predictions before kickoff. Keep results separate until settlement. Reserve new fixtures for the test.
+
 ## Offline evidence
 
 Read the [audit](docs/TRUTH.md) and the [comparison with three baselines](docs/EVALUATION.md).

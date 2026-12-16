@@ -3,8 +3,8 @@
 import argparse
 from datetime import UTC, datetime
 import json
-import sys
 from math import exp, isfinite, log
+import sys
 from urllib.parse import urlsplit
 
 
@@ -69,7 +69,7 @@ def evidence(snapshot, times):
         if fact["kind"] not in ("lineup", "news", "match_fact") or not fact["text"].strip():
             raise ValueError("Expected a lineup, news or match fact")
         published = instant(fact["published_at"])
-        if published >= times[-1]:
+        if instant(fact["observed_at"]) >= times[-1]:
             timing = "no_later_quote"
         elif len(times) == 2 and times[0] < published:
             timing = "between_quotes"
@@ -97,8 +97,8 @@ def assess(snapshot, cutoff):
     quotes = snapshot["quotes"]
     if not isinstance(snapshot.get("facts", []), list):
         raise ValueError("Expected a list of facts")
-    if not isinstance(quotes, list) or len(quotes) not in (1, 2):
-        raise ValueError("Supply one or two quotes")
+    if not isinstance(quotes, list) or not quotes:
+        raise ValueError("Missing quotes")
     fixture = snapshot["fixture"]
     if not isinstance(fixture, str) or not fixture.strip():
         raise ValueError("Missing fixture identifier")
@@ -111,12 +111,35 @@ def assess(snapshot, cutoff):
     if times[0].date().isoformat() <= VALIDATION_END:
         raise ValueError("Quote overlaps training or validation")
     reference = None
-    for quote in quotes:
-        if "ft_1x2" in quote:
-            draw_probability(quote["ft_1x2"])
+    if len(quotes) == 2 and "ft_1x2" in quotes[0]:
+        draw_probability(quotes[0]["ft_1x2"])
     if "ft_1x2" in quotes[-1]:
         reference = {"ht_draw": candidate_a(quotes[-1]["ft_1x2"]),
                      "fit_end": FIT_END, "validation_end": VALIDATION_END}
     return {"fixture": fixture, "kickoff": snapshot["kickoff"], "as_of": cutoff.isoformat(),
+            "quote_age_seconds": (cutoff - times[-1]).total_seconds(),
             "book": quotes[0]["book"], "quotes": quotes, **market_update(quotes),
             "stage3_a_reference": reference, "context": evidence(snapshot, times)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Read one match as JSON from standard input.")
+    parser.add_argument("--replay", metavar="ISO_TIME", help="Use a historical decision time")
+    args = parser.parse_args()
+    try:
+        snapshot = json.load(sys.stdin)
+        now = datetime.now(UTC)
+        cutoff = instant(args.replay) if args.replay is not None else now
+        if cutoff > now:
+            raise ValueError("The decision time cannot be in the future")
+        result = assess(snapshot, cutoff)
+        result["mode"] = "replay" if args.replay is not None else "live"
+        print(json.dumps(result, allow_nan=False))
+    except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as error:
+        print(json.dumps({"error": str(error)}), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,31 @@
+{
+  "fixture": "Sample League | North v South | 2026-02-01",
+  "kickoff": "2026-02-01T15:00:00Z",
+  "quotes": [
+    {
+      "fixture": "Sample League | North v South | 2026-02-01",
+      "book": "Example",
+      "source": "https://example.org/match/1/odds",
+      "observed_at": "2026-02-01T13:30:00Z",
+      "ht_1x2": [3.00, 2.10, 3.80]
+    },
+    {
+      "fixture": "Sample League | North v South | 2026-02-01",
+      "book": "Example",
+      "source": "https://example.org/match/1/odds",
+      "observed_at": "2026-02-01T14:25:00Z",
+      "ht_1x2": [3.10, 2.05, 3.80],
+      "ft_1x2": [2.10, 3.30, 3.50]
+    }
+  ],
+  "facts": [
+    {
+      "fixture": "Sample League | North v South | 2026-02-01",
+      "kind": "lineup",
+      "source": "https://example.org/north/team-sheet",
+      "published_at": "2026-02-01T13:45:00Z",
+      "observed_at": "2026-02-01T13:46:00Z",
+      "text": "North named its usual centre forward as a substitute."
+    }
+  ]
+}
