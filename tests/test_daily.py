@@ -64,3 +64,37 @@ class DailyTests(unittest.TestCase):
         self.assertIsNone(comparison(rows[:1])["intervals_95"]["net_delta"])
         with self.assertRaises(ValueError):
             comparison(rows + rows)
+
+    def test_today_only(self):
+        from datetime import UTC, datetime, timedelta
+        from zoneinfo import ZoneInfo
+        from src.daily_prices import nesine, sg_prices, today
+
+        now = datetime(2026, 12, 16, 23, tzinfo=UTC)
+        zone = ZoneInfo("America/Chicago")
+        kick = now + timedelta(hours=3)
+        def market(kind, subtype):
+            return {"MTID": kind, "MST": subtype, "MS": 1, "MBS": 1,
+                    "MSD": 0, "MED": kick.timestamp()*1000,
+                    "OCA": [{"N": n, "O": 1.5+n} for n in [2, 1, 3]]}
+        game = dict(TYPE=1, GT=1, ESD=kick.timestamp()*1000, ED=kick.timestamp()*1000,
+                    HN="A", AN="B", LC=22, MA=[market(1, 1), market(7, 88)])
+        data = {"EA": [game], "LA": [{"LID": 22, "N": "Test"}]}
+        good, = nesine(data, now, zone)
+        self.assertEqual(good["quotes"][0]["ht_1x2"], [2.5, 3.5, 4.5])
+        self.assertEqual(today([good], now, zone), ([good], []))
+        self.assertFalse(today([good, good], now, zone)[0])
+        self.assertEqual(today([good], kick, zone), ([], []))
+        self.assertEqual(today([good], now, ZoneInfo("UTC")), ([], []))
+        game["MA"][1]["MBS"] = 3
+        self.assertIn("restriction", next(nesine(data, now, zone)))
+        game["MA"].pop()
+        self.assertFalse(today(list(nesine(data, now, zone)), now, zone)[0])
+        cells = "".join(f'<div class="table-active py-1 text-center">{name}</div>'
+                        f'<div class="col-2 py-1">1.01</div>'
+                        f'<div class="col-2 font-weight-bold py-1">{price}</div>'
+                        for name, price in [("A", 2), ("Draw", 3), ("B", 4)])
+        page = '>01 | 1X2</div>'+cells+'<div class="container mt-3">10 | Halftime 1X2</div>'+cells
+        self.assertEqual(sg_prices(page, "A", "B"), [[2, 3, 4], [2, 3, 4]])
+        with self.assertRaises(ValueError):
+            sg_prices(page, "B", "A")
