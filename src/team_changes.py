@@ -72,3 +72,55 @@ def availability(sides):
     rows = rows[valid].copy()
     paired = rows.groupby(KEY).side.transform("size").eq(2)
     return rows[paired].groupby(KEY, as_index=False)[["injured", "doubtful"]].sum()
+
+
+VALIDATION = pd.Timestamp("2023-07-01")
+TEST = pd.Timestamp("2024-07-01")
+
+
+def partitions(inputs, development):
+    """Never accept a test outcome, even if an inner join would discard it."""
+    if (inputs.empty or inputs[KEY].isna().any().any() or inputs.duplicated(KEY).any()
+            or set(inputs) & {"HTHG", "HTAG", "result", "y_ht_draw"}
+            or ("match" in inputs and inputs.match.duplicated().any())):
+        raise ValueError("Require unique fixtures without outcomes")
+    if (development.Date.isna().any() or development.Date.ge(TEST).any()
+            or development.duplicated(KEY).any() or not development.result.isin([0, 1]).all()):
+        raise ValueError("Invalid or held-out result in development")
+    before = inputs[inputs.Date < TEST].merge(development[KEY + ["result"]], on=KEY,
+                                              validate="one_to_one")
+    parts = (before[before.Date < VALIDATION], before[before.Date >= VALIDATION],
+             inputs[inputs.Date >= TEST].copy())
+    if any(x.empty for x in parts):
+        raise ValueError("Three non-empty periods required")
+    return parts
+
+
+def predict(frame, model):
+    import numpy as np
+
+    logit = model["intercept"] + frame[model["columns"]].to_numpy(float) @ model["coef"]
+    return 1 / (1 + np.exp(-logit))
+
+
+def fit(train, validation, extra):
+    """Select regularization on validation only. Export the frozen linear predictor."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+
+    if (train.Date.max() >= VALIDATION or validation.Date.min() < VALIDATION
+            or validation.Date.max() >= TEST or not set(extra) <= set(CHANGES + ["injured", "doubtful"])):
+        raise ValueError("Invalid model inputs or periods")
+    columns = ["market_logit", *extra]
+    scaler = StandardScaler().fit(train[columns])
+    x = scaler.transform(train[columns])
+    trials = []
+    for c in (.01, .1, 1.):
+        model = LogisticRegression(C=c, random_state=42).fit(x, train.result)
+        coef = model.coef_[0] / scaler.scale_
+        params = {"columns": columns, "C": c, "coef": coef.tolist(),
+                  "intercept": float(model.intercept_[0] - coef @ scaler.mean_)}
+        p = predict(validation, params)
+        params["validation_brier"] = float(((p - validation.result) ** 2).mean())
+        trials.append(params)
+    return min(trials, key=lambda x: x["validation_brier"])

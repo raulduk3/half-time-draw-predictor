@@ -43,3 +43,25 @@ class TeamChangeTests(unittest.TestCase):
                      "2023-07-31T20:00:00"):
             sides.loc[0, "observed_at"] = date
             self.assertTrue(tc.availability(sides).empty)
+
+    def test_sealed_periods(self):
+        frame = pd.DataFrame({"Date": pd.to_datetime(["2022-07-01", "2023-06-30", "2023-07-01",
+                                                      "2024-06-30", "2024-07-01", "2024-07-02"]),
+                              "league": "E0", "HomeTeam": "A", "AwayTeam": "B",
+                              "market_logit": [-.3, .1, .2, -.4, .2, .4], "match": range(6)})
+        labels = frame[tc.KEY].assign(result=[0, 1, 1, 0, 1, 0])
+        train, valid, test = tc.partitions(frame, labels.iloc[:4])
+        self.assertEqual([len(train), len(valid), len(test)], [2, 2, 2])
+        self.assertNotIn("result", test)
+        frozen = tc.fit(train, valid, [])
+        frame.loc[4:, "market_logit"] = 3.
+        a, b, _ = tc.partitions(frame, labels.iloc[:4])
+        self.assertEqual(frozen, tc.fit(a, b, []))
+        with self.assertRaises(ValueError):
+            tc.partitions(frame, labels)
+        with self.assertRaises(ValueError):
+            tc.fit(train, labels.iloc[4:], [])
+        with self.assertRaises(ValueError):
+            tc.partitions(frame.assign(result=0), labels.iloc[:4])
+        with self.assertRaises(ValueError):
+            tc.partitions(frame.assign(match=1), labels.iloc[:4])
