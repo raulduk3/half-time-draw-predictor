@@ -81,5 +81,17 @@ def assess(snapshot, cutoff):
     quotes = snapshot["quotes"]
     if not isinstance(snapshot.get("facts", []), list):
         raise ValueError("Expected a list of facts")
+    if not isinstance(quotes, list) or len(quotes) not in (1, 2):
+        raise ValueError("Supply one or two quotes")
+    fixture = snapshot["fixture"]
+    if not isinstance(fixture, str) or not fixture.strip():
+        raise ValueError("Missing fixture identifier")
+    for quote in quotes:
+        fields(quote, {"fixture", "book", "source", "observed_at", "ht_1x2"}, {"ft_1x2"})
+        sourced(quote, fixture)
+        if not quote["book"].strip() or quote["book"] != quotes[0]["book"]:
+            raise ValueError("Use one bookmaker for both quotes")
     times = check_times(snapshot, cutoff)
-    return {**market_update(quotes), "context": evidence(snapshot, times)}
+    return {"fixture": fixture, "kickoff": snapshot["kickoff"], "as_of": cutoff.isoformat(),
+            "book": quotes[0]["book"], "quotes": quotes, **market_update(quotes),
+            "context": evidence(snapshot, times)}

@@ -53,3 +53,17 @@ class PreMatchTests(unittest.TestCase):
         for fact in (dict(self.fact, adjustment=.1), dict(self.fact, source="rumor")):
             with self.assertRaises(ValueError):
                 prematch.assess(dict(self.snapshot, facts=[fact]), self.cutoff)
+
+    def test_fixture_identity(self):
+        for item in (self.quote, self.fact):
+            item["fixture"] = "B-A"
+            with self.assertRaises(ValueError):
+                prematch.assess(self.snapshot, self.cutoff)
+            item["fixture"] = "A-B"
+        other = dict(self.quote, book="other", observed_at="2026-02-01T14:25Z")
+        with self.assertRaises(ValueError):
+            prematch.assess(dict(self.snapshot, quotes=[self.quote, other]), self.cutoff)
+        for prices in ([1, 2, 3], [2, 3], [2, float("nan"), 3], [2, 3, float("inf")]):
+            self.quote["ht_1x2"] = prices
+            with self.assertRaises(ValueError):
+                prematch.assess(self.snapshot, self.cutoff)
