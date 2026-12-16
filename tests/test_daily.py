@@ -98,3 +98,60 @@ class DailyTests(unittest.TestCase):
         self.assertEqual(sg_prices(page, "A", "B"), [[2, 3, 4], [2, 3, 4]])
         with self.assertRaises(ValueError):
             sg_prices(page, "B", "A")
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from datetime import UTC, datetime, timedelta
+        from src import agent_trial as trial
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(patch.object(trial, "ROOT", Path(folder.name)))
+        self.now = datetime(2026, 12, 16, 19, tzinfo=UTC)
+        self.game = dict(id="a"*20, kickoff=(self.now + timedelta(minutes=30)).isoformat(),
+                         observed_at=self.now.isoformat(), fixture="League | X v Y | 2026-12-16",
+                         **trial.baseline([3, 3, 3], [3, 3, 3]))
+        self.review = dict(agent="agent v1", decisions=[
+            dict(id=self.game["id"], action="reject", reason="Both team estimates fall short")])
+
+    def test_agent_veto(self):
+        from datetime import timedelta
+        from src import agent_trial as trial
+        trial.record(self.game, self.now)
+        decision, = self.review["decisions"]
+        for bad in [dict(action="add"), dict(reason=" "), dict(id="b"*20), dict(price=5)]:
+            with self.assertRaises(ValueError):
+                trial.review(dict(self.review, decisions=[{**decision, **bad}]), self.now)
+        for minutes in (-1, 16, 30):
+            with self.assertRaises(ValueError):
+                trial.review(self.review, self.now + timedelta(minutes=minutes))
+        self.assertEqual(trial.review(self.review, self.now)["kept"], [])
+        with self.assertRaises(ValueError):
+            trial.review(self.review, self.now)
+
+    def test_sealed_agent_trial(self):
+        from datetime import timedelta
+        from src import agent_trial as trial
+        with self.assertRaises(ValueError):
+            trial.record(self.game, self.now - timedelta(days=7))
+        with self.assertRaises(ValueError):
+            trial.record(dict(self.game, observed_at="2026-01-01T00:00:00Z"), self.now)
+        trial.record(self.game, self.now)
+        self.assertEqual(trial.record(dict(self.game, price=10), self.now), self.game)
+        trial.review(self.review, self.now)
+        later = self.now + timedelta(hours=3)
+        self.assertEqual(trial.report()["settled"], 0)
+        goal = dict(trial.due(later)[0], status="final", source="https://example.org/result", ht=[1, 0])
+        for bad in [dict(ht=[1, None]), dict(fixture="another"), dict(status="live"), dict(ft=[2, 0])]:
+            with self.assertRaises(ValueError):
+                trial.settle([{**goal, **bad}], later)
+        with self.assertRaises(ValueError):
+            trial.settle([goal], self.now)
+        trial.settle([goal], later)
+        self.assertEqual(trial.report()["difference"], 1)
+        with self.assertRaises(ValueError):
+            trial.settle([goal], later)
+        path = next((trial.ROOT / "forecasts").glob("*.json"))
+        path.write_text(path.read_text().replace("X v Y", "X v Z"))
+        with self.assertRaises(ValueError):
+            trial.report()
