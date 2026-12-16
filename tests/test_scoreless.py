@@ -72,3 +72,16 @@ class ScorelessTests(unittest.TestCase):
         data.loc[18:, "home_xg_for"] = 1000
         self.assertEqual(choices, s.forecasts(data, *cuts)[1])
         self.assertEqual(choices, settings)
+
+    def test_scoreless_replay(self):
+        plan = pd.DataFrame({"Date": pd.date_range("2024-01-01", periods=4), "league": "A",
+                             "HomeTeam": "X", "AwayTeam": "Y", "Match_ID": range(4),
+                             "chance": [.4, .35, .25, .3], "price": [3., 3., 4., 3.]})
+        frozen = s.decide(plan, "chance")
+        self.assertEqual(frozen.stake.tolist(), [1, 1, 0, 0])
+        actual = plan.assign(HTHG=[0, 1, 0, 0], HTAG=[0, 1, 0, 0], price=10., chance=.9)
+        ledger = s.settle(frozen, actual.iloc[::-1])
+        self.assertEqual(ledger.net.tolist(), [2., -1., 0., 0.])
+        self.assertAlmostEqual(ledger.stress.sum(), .96)
+        with self.assertRaises(ValueError):
+            s.settle(frozen, actual.iloc[1:])
