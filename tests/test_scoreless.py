@@ -55,3 +55,20 @@ class ScorelessTests(unittest.TestCase):
         for bad in (np.nan, np.inf, 1.):
             with self.assertRaises(ValueError):
                 s.direct_prices(rows.assign(Over_HT_0_5=bad))
+
+    def test_scoreless_split(self):
+        data = pd.DataFrame({"Date": pd.date_range("2023-01-01", periods=12).repeat(2),
+                             "Match_ID": range(24), "league": "A", "HomeTeam": ["X", "Y"] * 12,
+                             "AwayTeam": "Z", "market": [.25, .35] * 12, "logit": [-1., -.6] * 12,
+                             s.UNDER: 3., "HTHG": [0, 1, 0, 2] * 6, "HTAG": 0,
+                             "home_goals_for": np.arange(24), "home_xg_for": np.arange(24) % 3})
+        cuts = ("2023-01-07", "2023-01-10", ["home_xg_for"])
+        plan, choices = s.forecasts(data, *cuts)
+        self.assertEqual([p[0] for p in choices["periods"]], [12, 6, 6])
+        self.assertEqual(plan.Match_ID.tolist(), list(range(18, 24)))
+        data.loc[18:, ["HTHG", "HTAG"]] = np.nan
+        second, settings = s.forecasts(data, *cuts)
+        pd.testing.assert_frame_equal(plan, second)
+        data.loc[18:, "home_xg_for"] = 1000
+        self.assertEqual(choices, s.forecasts(data, *cuts)[1])
+        self.assertEqual(choices, settings)

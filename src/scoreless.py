@@ -105,3 +105,63 @@ def direct_prices(rows):
         raise ValueError("Invalid first-half 0.5 goal price")
     implied = 1 / prices
     return implied[:, 0] / implied.sum(axis=1)
+
+
+def forecasts(games, validation_start, test_start, chance_features):
+    """Select penalty by validation Brier score. Never refit on later scores."""
+    train = games[games.Date < validation_start]
+    valid = games[(games.Date >= validation_start) & (games.Date < test_start)]
+    test = games[games.Date >= test_start]
+    if any(part.empty for part in (train, valid, test)) or games.duplicated(KEY).any():
+        raise ValueError("Require three nonempty periods and unique matches")
+    y = target(train)
+    labels = target(valid)
+    report = {"periods": [[len(frame), str(frame.Date.min().date()), str(frame.Date.max().date())]
+                          for frame in (train, valid, test)], "penalties": {}}
+    output = test[KEY + ["Match_ID"]].copy()
+    output["Constant"] = y.mean()
+    rates = pd.Series(y, index=train.index).groupby(train.league).mean()
+    output["League"] = test.league.map(rates).fillna(y.mean())
+    market = []
+    if "market" in games:
+        market = ["logit"]
+        output["Direct"] = test.market
+        curve = fit_market(valid.assign(result=labels))
+        output["Market"] = np.clip(curve.predict(test.market), .01, .99)
+        output["price"] = test[UNDER]
+    goals = [col for col in games if "_goals_" in col]
+    variants = {"Form": goals, "Chances": goals + chance_features}
+    if market:
+        variants.update(PriceOnly=market, PriceForm=market + goals,
+                        PriceChances=market + goals + chance_features)
+    for name, columns in variants.items():
+        scale = StandardScaler().fit(train[columns])
+        x = scale.transform(train[columns])
+        v = scale.transform(valid[columns])
+        trials = []
+        for c in (.001, .01, .1, 1.):
+            fit = LogisticRegression(C=c, random_state=42, max_iter=500).fit(x, y)
+            loss = np.mean((fit.predict_proba(v)[:, 1] - labels) ** 2)
+            trials.append((float(loss), c, fit))
+        loss, c, fit = min(trials, key=lambda item: item[0])
+        report["penalties"][name] = {"C": c, "validation_brier": loss}
+        output[name] = fit.predict_proba(scale.transform(test[columns]))[:, 1]
+    return output, report
+
+
+def decide(plan, name):
+    decisions = plan.copy()
+    decisions["stake"] = stakes(plan[name], plan.price)
+    return decisions
+
+
+def settle(plan, results):
+    if plan.Match_ID.isna().any() or not plan.stake.isin([0, 1]).all():
+        raise ValueError("Invalid decision")
+    ledger = plan.merge(results[KEY + ["Match_ID", "HTHG", "HTAG"]],
+                        on=KEY + ["Match_ID"], how="left", validate="one_to_one")
+    ledger["result"] = target(ledger)
+    win = ledger.result.eq(1)
+    ledger["net"] = ledger.stake * np.where(win, ledger.price - 1, -1.)
+    ledger["stress"] = ledger.stake * np.where(win, (ledger.price - 1) * .98, -1.)
+    return ledger
