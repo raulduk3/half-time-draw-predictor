@@ -1,0 +1,4 @@
+interface:
+  display_name: "Half-time draw check"
+  short_description: "Rank today's fixtures and review paper selections"
+  default_prompt: "Use $half-time-check to rank today's half-time draws and explain the best paper candidates."

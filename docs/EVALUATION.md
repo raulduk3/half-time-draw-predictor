@@ -35,6 +35,42 @@ Every rule had a negative total when the net payout on wins fell by 2%.
 See [the experiment report](STAGE3.md) for the data checks, selection, fixed stake rule and all group results.
 Reproduce these rows from the saved forecasts with `source .venv/bin/activate && python -m src.experiments report`.
 
+## Blind review of Stage 3 A
+
+The AI filter did not improve the paper result. It rejected 46 selections, including 20 winners.
+The difference was −2.75 units. The 95% interval ran from −18.315 to +12.221 units.
+The calculation used 2,000 paired samples of 41 match dates with seed 42.
+
+| Rule | Paper bets | Wins | Net units | Net units after a 2% cut to net winnings |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 3 A | 71 | 25 | −9.93 | −10.6514 |
+| AI keeps only | 25 | 5 | −12.68 | −12.8264 |
+
+Stage 3 A remained frozen. Two additional team forecasts used 3,389 earlier fixtures through 2025-06-01.
+The test contained 889 different fixtures from 2025-07-11 to 2025-12-22.
+It covered Austria, Croatia, Czechia, Denmark, Poland, Romania and Switzerland.
+The test dates overlap some earlier studies in other leagues. None of these test fixtures entered the fit.
+
+The [archive](https://github.com/santos-guidev/Dados_Futebol/tree/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/Bases_de_Dados/FootyStats) supplies explicit half-time scores and prices.
+The forecast code selects fixture keys and the two sets of three prices from the test files.
+A separate agent received anonymous identifiers, prices, forecasts and [review instructions](../.agents/skills/half-time-check/review.md).
+It received no team names, dates, results or news. The code saved [all choices](agent-pilot.json) before it read outcome columns.
+Eight selections lacked both team estimates. The archive lacks quote timestamps and cannot prove price availability.
+This historical pilot cannot measure the additional effect of live news.
+
+Use the last command below for the saved report. In a fresh checkout, the first command downloads the pinned workbooks.
+The second command replays the original decisions. It does not ask another AI to choose again.
+
+```sh
+source .venv/bin/activate && OPENBLAS_NUM_THREADS=1 python -m src.agent_pilot freeze
+source .venv/bin/activate && python -m src.agent_pilot settle < docs/agent-pilot.json
+source .venv/bin/activate && python -m src.agent_pilot report
+```
+
+Use `./half-time --report` for the separate prospective trial. Its first eligible date is 2026-12-16.
+The comparison requires positive lower bounds for agent net units, stressed net units and the difference from Stage 3 A.
+The live decision remains NO BET. The checks are in `tests/test_daily.py`.
+
 ## Player statistics and half-time draws
 
 The player forecast had a higher Brier score than the calibrated half-time market.

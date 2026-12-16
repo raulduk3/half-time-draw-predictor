@@ -72,7 +72,7 @@ def board(timezone):
             continue
         (restricted if item["restriction"] else offers).append(item)
     now = datetime.now(UTC)
-    ranked, review = [], []
+    ranked, review, kept = [], [], []
     for item in trial.rank(offers):
         if not daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone):
             continue
@@ -82,8 +82,15 @@ def board(timezone):
         if item["selected"]:
             saved = trial.record(item, now)
             key = item["id"]
-            if (trial.ROOT / "reviews" / (key + ".json")).exists():
-                item["review"] = "Already reviewed"
+            path = trial.ROOT / "reviews" / (key + ".json")
+            if path.exists():
+                decision = trial.read(path)
+                if decision["forecast"] != trial.checksum(saved):
+                    raise ValueError("Review does not match the original quote")
+                item["review"] = decision["action"]
+                item["reason"] = decision["reason"]
+                if decision["action"] == "keep":
+                    kept.append({**saved, "reason": decision["reason"]})
             elif (now - prematch.instant(saved["observed_at"]) > trial.AGE
                   or prematch.instant(saved["kickoff"]) <= now):
                 item["review"] = "Original review window expired"
@@ -94,7 +101,8 @@ def board(timezone):
                   if daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone)]
     return {"date": str(now.astimezone(zone).date()), "zone": timezone, "as_of": now.isoformat(),
             "sources": [daily_prices.SG, daily_prices.NESINE], "errors": errors,
-            "recommendation": "NO BET", "paper_review": review,
+            "recommendation": "NO BET", "paper_review": trial.rank(review),
+            "previously_kept_at_original_price": trial.rank(kept),
             "ranked": ranked, "restricted": restricted, "skipped": skipped}
 
 

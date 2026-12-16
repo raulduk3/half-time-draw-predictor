@@ -4,6 +4,50 @@ Estimate the probability that a soccer match will be level at half-time. The pre
 
 The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
 
+## Today's half-time draws
+
+Ask an agent in this repository to use `$half-time-check` for today's games.
+Any agent with local shell access can follow [the skill](.agents/skills/half-time-check/SKILL.md).
+The agent supplies the football analysis. The command needs no AI key.
+Use the existing Python environment from the project root.
+
+```sh
+./half-time
+./half-time --report
+```
+
+The first command retrieves upcoming fixtures for the current Chicago date and returns JSON.
+Use `./half-time --today --zone Europe/London` for a different time zone.
+The public sources are [sgodds](https://sgodds.com/football/current-odds) for Singapore Pools and [Nesine](https://www.nesine.com/iddaa).
+The sources cover a subset of games. Retrieval time cannot prove when a price changed or whether a bookmaker will accept it.
+The tool excludes missing quotes, ambiguous fixtures and offers that require multiple selections from the single-bet trial.
+
+The tool ranks singles by Stage 3 A probability times the half-time draw price minus one.
+It records the first positive estimate per fixture in a local paper ledger.
+Only the agent can reject a selection. It cannot add a bet or change its price.
+The skill gives the JSON formats for `--review`, `--pending` and `--settle`.
+No timely review means the agent keeps the original paper selection. The review window ends after 15 minutes or at kickoff, whichever comes first.
+The second command compares the paper records. It never trains a model.
+
+The tool keeps forecasts, reviews and final results in separate folders under `data/processed/daily_trial/`.
+Preserve this local folder between sessions. A fresh checkout does not contain past reviews.
+The records use exclusive creation and checksums. They cannot authenticate a source or prevent a person from rewriting local files.
+The report measures gross hypothetical units and a separate 2% reduction in net winnings. It does not estimate execution costs.
+
+The daily panel uses eligible Stage 3 and V4 forecasts and Premier League availability reports.
+The agent checks additional team news. A single-match check can also receive confirmed starters.
+The 0–0 forecasts have a different target. The player simulation lacks verified live player identifiers.
+The daily panel excludes both. Only Stage 3 A determines the baseline selections.
+
+Two additional diagnostics estimate draws at half-time. Both use local data and code.
+
+- [MatchDashboard](https://github.com/BakerT055/BakerT-MatchDashboard/tree/6e7b4bf7f7da01844f7c61879e77a2e183779b68) supplies the method for home and away goal rates and first-half shares. We sum all tied Poisson scores.
+- [futboltipster](https://github.com/Pa004/futboltipster/tree/2cc003b240ef641efe46fb63831758265b62922c) fits Dixon–Coles to first-half goals. We use its decay and target with the local solver.
+
+See [license notices](docs/licenses/). These are adaptations. We imported no external model weights.
+The daily versions use historical records before the original test cutoff in April 2022. They can miss current form and promoted teams.
+The separate [blind pilot](docs/EVALUATION.md#blind-review-of-stage-3-a) uses its own earlier seasons and untouched leagues.
+
 ## One pre-match check
 
 Ask an agent to use [half-time-check](.agents/skills/half-time-check/SKILL.md) for one fixture. The command returns JSON. It cannot place a bet. The decision stays at `NO BET` because the weighted forecast lost accuracy against direct half-time prices.

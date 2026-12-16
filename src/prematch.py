@@ -123,7 +123,7 @@ def assess(snapshot, cutoff):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Read one match as JSON from standard input.")
+    parser = argparse.ArgumentParser(description="Check one match, rank today's games or review the paper trial.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", metavar="ISO_TIME", help="Use a historical decision time")
     mode.add_argument("--series", help="List public first-half events, e.g. KXUECL1H")
