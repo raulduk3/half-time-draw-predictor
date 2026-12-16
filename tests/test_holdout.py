@@ -48,3 +48,23 @@ class HoldoutTests(unittest.TestCase):
                                          "2026-03-03T00:00Z", "2026-12-14T23:59Z",
                                          "2026-12-15T00:00Z"], utc=True))
         self.assertEqual(h.independent(times).tolist(), [False, False, True, True, False])
+
+    def test_frozen_ledger(self):
+        plan = pd.DataFrame({"event_id": list("abcd"), "source": "fixtures", "source_row": range(4),
+                             "commence_time": pd.Timestamp("2026-07-01T17:00Z"),
+                             "price": [2.5, 2., 2., 3.], "Market": [.4, .5, .55, .6],
+                             "Market_stake": [0, 0, 1, 1], "Adjusted": [.5, .6, .5, .5],
+                             "Adjusted_stake": [1, 1, 0, 1]})
+        scores = pd.DataFrame({"source": "fixtures", "source_row": [2, 1, 3, 0],
+                               "HTHG": [1, 0, None, 0], "HTAG": [0, 1, 1, 0]})
+        ledger = h.settlement(plan, scores)
+        settled = ledger.dropna(subset=["net"])
+        self.assertEqual(settled.net.tolist(), [0., 0., -1., 1.5, -1., 0.])
+        self.assertAlmostEqual(settled.stress.sum(), -.53)
+        self.assertEqual(ledger.net.isna().sum(), 2)
+        reversed_scores = scores.assign(HTHG=scores.HTAG)
+        self.assertEqual(h.settlement(plan, reversed_scores).stake.tolist(), ledger.stake.tolist())
+        with self.assertRaisesRegex(ValueError, "stake changed"):
+            h.settlement(plan.assign(Adjusted_stake=1), scores)
+        with self.assertRaisesRegex(ValueError, "Missing source"):
+            h.settlement(plan, scores.iloc[1:])

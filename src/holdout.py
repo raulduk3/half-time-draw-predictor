@@ -167,3 +167,99 @@ def freeze():
                                    "bets": {rule: int(plan[rule + "_stake"].sum()) for rule in RULES}}
     (OUT / "freeze.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest, indent=2))
+
+
+def outcomes(group):
+    if group == "opening":
+        rows = sources(group, ["Result"])
+        # Exclude incomplete and postponed matches. Only HT goals settle a stake.
+        goals = rows.Result.str.extract(r"^HT:(\d+)-(\d+), FT:\d+-\d+$")
+        rows[["HTHG", "HTAG"]] = goals.astype(float)
+    else:
+        rows = sources(group, ["Home_Goals_HT", "Away_Goals_HT"])
+        rows = rows.rename(columns={"Home_Goals_HT": "HTHG", "Away_Goals_HT": "HTAG"})
+    return rows[["source", "source_row", "HTHG", "HTAG"]]
+
+
+def settlement(plan, scores):
+    """Settle exactly the saved stakes, including losses. Reject changed decisions."""
+    if plan.event_id.duplicated().any():
+        raise ValueError("Repeated event")
+    rows = plan.merge(scores, on=["source", "source_row"], how="left", validate="one_to_one",
+                      indicator=True)
+    if not rows._merge.eq("both").all():
+        raise ValueError("Missing source row")
+    goals = rows[["HTHG", "HTAG"]].to_numpy(float)
+    valid = (np.isfinite(goals) & (goals >= 0) & (goals == np.floor(goals))).all(axis=1)
+    draws = rows.HTHG.eq(rows.HTAG)
+    ledger = []
+    for rule in RULES:
+        stake = rows[rule + "_stake"]
+        if not np.array_equal(stake, backtest.stakes(rows[rule], rows.price)):
+            raise ValueError("Frozen stake changed")
+        result = rows[["event_id", "source", "source_row", "commence_time", "price",
+                       "HTHG", "HTAG"]].copy()
+        result["rule"] = rule
+        result["forecast"] = rows[rule]
+        result["stake"] = stake
+        result["draw"] = draws.where(valid)
+        result["net"] = (stake * np.where(draws, rows.price - 1., -1.)).where(valid)
+        result["stress"] = (stake * np.where(draws, (rows.price - 1.) * .98, -1.)).where(valid)
+        ledger.append(result)
+    return pd.concat(ledger, ignore_index=True)
+
+
+def settle():
+    freeze_path = OUT / "freeze.json"
+    if digest(freeze_path) != digest(Path("docs/holdout-freeze.json")):
+        raise ValueError("Unexpected freeze manifest")
+    files = json.loads(freeze_path.read_text())["files"]
+    plans = {}
+    for group, details in files.items():
+        path = OUT / f"{group}.parquet"
+        if digest(path) != details["sha256"]:
+            raise ValueError("Decision file changed")
+        plans[group] = pd.read_parquet(path)
+    if (OUT / "ledger.parquet").exists():
+        raise FileExistsError("Already settled. Use report.")
+    frames = [settlement(plan, outcomes(group)).assign(sample=group) for group, plan in plans.items()]
+    ledger = pd.concat(frames, ignore_index=True)
+    path = OUT / "ledger.parquet"
+    with path.open("xb") as output:
+        ledger.to_parquet(output, index=False)
+    (OUT / "ledger.sha256").write_text(digest(path) + "\n")
+    print("Ledger rows and SHA256", len(ledger), digest(path))
+
+
+def summarize(ledger, manifest):
+    for sample, frame in ledger.groupby("sample", sort=False):
+        settled = frame[frame.net.notna()]
+        ledgers = {r: settled[settled.rule.eq(r)].reset_index(drop=True) for r in RULES}
+        stats = backtest.paired(ledgers, seed=manifest["seed"], repeats=manifest["repeats"])
+        print(sample, "eligible", frame.event_id.nunique(), "settled", settled.event_id.nunique(),
+              "days", len(backtest.daily(ledgers["Market"])), "first", settled.commence_time.min(),
+              "last", settled.commence_time.max())
+        for rule, bets in ledgers.items():
+            print(rule, "stakes", bets.stake.sum(), "wins", int(bets.loc[bets.stake.eq(1), "draw"].sum()),
+                  "Brier", round(float(((bets.forecast - bets.draw.astype(float))**2).mean()), 6))
+            for metric in ("net", "return", "drawdown", "stress", "net_delta", "return_delta"):
+                e = stats[rule][metric]
+                print(f"  {metric} {e.value:.6f} [{e.low:.6f}, {e.high:.6f}] valid {e.valid}")
+        primary = stats["Adjusted"]
+        passed = all(primary[key].low > 0 for key in ("net", "stress"))
+        print("Lower limits both positive:", passed)
+
+
+def report():
+    path = OUT / "ledger.parquet"
+    if digest(path) != (OUT / "ledger.sha256").read_text().strip():
+        raise ValueError("Ledger changed")
+    manifest = json.loads(Path("docs/holdout-freeze.json").read_text())
+    summarize(pd.read_parquet(path), manifest)
+
+
+if __name__ == "__main__":
+    actions = {"freeze": freeze, "settle": settle, "report": report}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=actions)
+    actions[parser.parse_args().action]()
