@@ -27,3 +27,21 @@ class LivePanelTests(unittest.TestCase):
             live_teams.fixture_news(7, [dict(match, started=True)], feed, now)
         with self.assertRaises(ValueError):
             assess(live_teams.attach(snapshot, news), now - timedelta(minutes=5))
+
+        from src.live_prices import snapshot as prices
+        ticker, full = "KXEPL1H-ABC", "KXEPLGAME-ABC"
+        details = dict(main_game_event_ticker=full, status="not_started", league="EPL",
+                       home_team_id=1, tie_id=2, away_team_id=3)
+        game = dict(details=details, start_date=match["kickoff_time"], related_event_tickers=[ticker, full])
+        markets = [dict(event_ticker=event, custom_strike={"soccer_team": i}, status="active",
+                        yes_sub_title=name + (" 1st Half" if event == ticker else ""),
+                        yes_ask_dollars=i / 10, yes_ask_size_fp=20, open_time="2026-12-01T09:00Z")
+                   for event in [ticker, full] for i, name in enumerate(["North", "Tie", "South"], 1)]
+        args = ("https://example.org", now)
+        observed = prices(game, ticker, markets[::-1], *args)
+        self.assertEqual(observed["quotes"][0]["ht_1x2"], [10, 5, 1 / .3])
+        with self.assertRaises(ValueError):
+            prices(game, ticker, markets[:-1], *args)
+        markets[0]["event_ticker"] = "other"
+        with self.assertRaises(ValueError):
+            prices(game, ticker, markets, *args)
