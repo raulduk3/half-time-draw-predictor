@@ -22,6 +22,32 @@ The replay needs the local 2025/26 files under `data/raw_all/*/2526.csv` to veri
 Git excludes those files. The first two commands refuse to overwrite an existing selection or replay.
 Keep the original experiment intact. Use the report command for repeat analyses.
 
+## Independent price test
+
+This test uses later fixtures and a different price source. The main rule estimates how the full-time draw probability changes before kickoff.
+It applies the Stage 3 market calibration to that estimate. It risks one hypothetical unit if the forecast times the half-time draw price exceeds one.
+
+The [sgodds archive](https://sgodds.com/football/data) identifies opening prices without observation times.
+The main test assumes that both prices were available together.
+A separate check uses timestamped Bet365 samples from [Olivier Sports Data](https://huggingface.co/oliviersportsdata).
+It uses a full-time update only when it precedes the final half-time quote.
+The two checks use separate competitions. Neither check proves that a bookmaker accepted a bet.
+
+Read the saved results from the project root.
+
+```bash
+source .venv/bin/activate && python -m src.holdout report
+```
+
+The [source manifest](src/holdout_sources.json) records the original URLs and file hashes.
+The test reads local copies in `models/experiments/public_asian/` and the frozen Stage 3 validation table.
+The source sites can replace their downloads. A changed file fails verification.
+Git excludes these inputs and the local results in `data/processed/independent/`.
+
+For a fresh reproduction with the original inputs, run `python -m src.holdout freeze` and then `python -m src.holdout settle` in the active environment.
+The first command refuses to replace an existing run. The second checks the [original decisions](docs/holdout-freeze.json) before it reads scores.
+The check requires identical Parquet bytes. A different writer version can change the hash.
+
 ## Run the predictor
 
 Use Python 3.12. Run all commands from the project root. The repository includes the V4 models and historical results.
