@@ -32,6 +32,7 @@ class DailyTests(unittest.TestCase):
 
     def test_daily_ranking(self):
         from src.agent_trial import baseline, rank
+        from src import daily
         from math import exp
         # Equal full-time prices give a draw logit of log(1/2).
         p = 1 / (1 + exp(-(.3880941456180672 - .6846015684970469 * .6931471805599453)))
@@ -46,6 +47,17 @@ class DailyTests(unittest.TestCase):
             rank([a, a])
         with self.assertRaises(ValueError):
             baseline([3, 2, 4], [3, 1, 3])
+        snapshot = {"fixture": self.game["fixture"], "kickoff": self.game["kickoff"],
+                    "quotes": [self.game["quote"]]}
+        with patch.object(daily.daily_prices, "fetch", return_value=([snapshot], [])), \
+                patch.object(daily, "datetime") as clock:
+            clock.now.return_value = self.now
+            board = daily.board("America/Chicago")
+            self.assertEqual(board["paper_review"], [self.game])
+            self.assertEqual(board["recommendation"], "NO BET")
+            daily.trial.review(self.review, self.now)
+            self.assertEqual(daily.board("America/Chicago")["paper_review"], [])
+            self.assertEqual(daily.trial.report()["selected"], 1)
 
     def test_paired_agent_returns(self):
         from src.agent_trial import comparison
@@ -108,9 +120,11 @@ class DailyTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.enterContext(patch.object(trial, "ROOT", Path(folder.name)))
         self.now = datetime(2026, 12, 16, 19, tzinfo=UTC)
-        self.game = dict(id="a"*20, kickoff=(self.now + timedelta(minutes=30)).isoformat(),
-                         observed_at=self.now.isoformat(), fixture="League | X v Y | 2026-12-16",
-                         **trial.baseline([3, 3, 3], [3, 3, 3]))
+        from src.daily import card
+        from src.daily_prices import snapshot
+        game = snapshot("League | X v Y | 2026-12-16", self.now + timedelta(minutes=30),
+                        "Test", "https://example.org/test", [3, 3, 3], [3, 3, 3], self.now)
+        self.game = card(game, None, self.now)
         self.review = dict(agent="agent v1", decisions=[
             dict(id=self.game["id"], action="reject", reason="Both team estimates fall short")])
 
@@ -125,6 +139,11 @@ class DailyTests(unittest.TestCase):
         for minutes in (-1, 16, 30):
             with self.assertRaises(ValueError):
                 trial.review(self.review, self.now + timedelta(minutes=minutes))
+        late = dict(fixture=self.game["fixture"], published_at=self.now.isoformat(),
+                    observed_at=self.game["kickoff"], source="https://example.org/news",
+                    kind="lineup", text="Unavailable")
+        with self.assertRaises(ValueError):
+            trial.review(dict(self.review, facts={decision["id"]: [late]}), self.now)
         self.assertEqual(trial.review(self.review, self.now)["kept"], [])
         with self.assertRaises(ValueError):
             trial.review(self.review, self.now)
@@ -137,6 +156,8 @@ class DailyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.record(dict(self.game, observed_at="2026-01-01T00:00:00Z"), self.now)
         trial.record(self.game, self.now)
+        with self.assertRaises(ValueError):
+            trial.record(dict(self.game, result=1), self.now)
         self.assertEqual(trial.record(dict(self.game, price=10), self.now), self.game)
         trial.review(self.review, self.now)
         later = self.now + timedelta(hours=3)

@@ -1,0 +1,112 @@
+"""Daily pre-match board. Only positive Stage 3 A singles enter the prospective comparison."""
+
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from src import agent_trial as trial, daily_prices, live_teams, model_panel, prematch
+
+
+def premier_news(games):
+    """One pair of free public downloads for all Premier League fixtures today."""
+    if not any(game["fixture"].startswith("E0 | ") for game in games):
+        return {}
+    fixtures = daily_prices.get(live_teams.FIXTURES).json()
+    players = daily_prices.get(live_teams.NEWS).json()
+    observed = datetime.now(UTC)
+    relevant = {prematch.instant(g["kickoff"]) for g in games}
+    news = {}
+    for match in fixtures:
+        if not match["kickoff_time"] or prematch.instant(match["kickoff_time"]) not in relevant:
+            continue
+        item = live_teams.fixture_news(match["id"], fixtures, players, observed)
+        if item["fixture"] in news:
+            raise ValueError("Ambiguous Premier League match")
+        news[item["fixture"]] = item
+    return news
+
+
+def card(game, news, now):
+    restriction = game.get("restriction")
+    raw = {k: game[k] for k in ("fixture", "kickoff", "quotes")}
+    if news:
+        raw = live_teams.attach(raw, news)
+    result = prematch.assess(raw, now)
+    quote = result["quotes"][-1]
+    panel = model_panel.diagnostic(result, availability=news["availability"] if news else None,
+                                   history_end=trial.START)
+    name = game["fixture"]
+    league, teams, day = name.split(" | ")
+    if league in {*model_panel.LEAGUES, "E1", "N1"}:
+        from src.half_models import reference
+        try:
+            model = reference(league)
+            home, away = teams.split(" v ")
+            estimates = model.predict(league, home, away, day)
+            panel["probabilities"].update(estimates)
+            panel["notes"].append(f"External methods use history through {model.last.date()}."
+                                  if estimates else "No verified venue history for both clubs.")
+        except (ValueError, OSError, RuntimeWarning, ImportError) as exc:
+            panel["notes"].append(f"External methods unavailable: {exc}")
+    values = trial.baseline(quote["ht_1x2"], quote["ft_1x2"])
+    return {"id": trial.checksum(name)[:20], "fixture": name, "kickoff": result["kickoff"],
+            "observed_at": quote["observed_at"], "quote": quote, **values, "models": panel,
+            "facts": result["context"], "restriction": restriction,
+            "recommendation": "NO BET"}
+
+
+def board(timezone):
+    zone = ZoneInfo(timezone)
+    raw, errors = daily_prices.fetch(zone)
+    games, skipped = daily_prices.today(raw, datetime.now(UTC), zone)
+    try:
+        news = premier_news(games)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        news = {}
+        errors.append(f"FPL unavailable: {exc}")
+    offers, restricted = [], []
+    for game in games:
+        try:
+            item = card(game, news.get(game["fixture"]), datetime.now(UTC))
+        except (KeyError, ValueError, TypeError, OSError) as exc:
+            skipped.append({"fixture": game["fixture"], "reason": str(exc)})
+            continue
+        (restricted if item["restriction"] else offers).append(item)
+    now = datetime.now(UTC)
+    ranked, review = [], []
+    for item in trial.rank(offers):
+        if not daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone):
+            continue
+        if now - prematch.instant(item["observed_at"]) > trial.AGE:
+            skipped.append({"fixture": item["fixture"], "reason": "Expired price"})
+            continue
+        if item["selected"]:
+            saved = trial.record(item, now)
+            key = item["id"]
+            if (trial.ROOT / "reviews" / (key + ".json")).exists():
+                item["review"] = "Already reviewed"
+            elif (now - prematch.instant(saved["observed_at"]) > trial.AGE
+                  or prematch.instant(saved["kickoff"]) <= now):
+                item["review"] = "Original review window expired"
+            else:
+                review.append(saved)
+        ranked.append(item)
+    restricted = [item for item in restricted
+                  if daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone)]
+    return {"date": str(now.astimezone(zone).date()), "zone": timezone, "as_of": now.isoformat(),
+            "sources": [daily_prices.SG, daily_prices.NESINE], "errors": errors,
+            "recommendation": "NO BET", "paper_review": review,
+            "ranked": ranked, "restricted": restricted, "skipped": skipped}
+
+
+def run(args):
+    import json
+    import sys
+    if args.today:
+        return board(args.zone)
+    if args.pending:
+        return trial.due(datetime.now(UTC))
+    if args.report:
+        return trial.report()
+    submission = json.load(sys.stdin)
+    operation = trial.review if args.review else trial.settle
+    return operation(submission, datetime.now(UTC))

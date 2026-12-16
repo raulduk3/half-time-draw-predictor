@@ -37,13 +37,15 @@ def stage_three(teams, prices, date):
     return {key: float(model.predict_proba(features)[0]) for key, model in models.items()}
 
 
-def legacy(teams, prices, cutoff):
+def legacy(teams, prices, cutoff, history_end=None):
     import pandas as pd
     from src.predict_v4 import V4Predictor
 
     league, home, away = teams
     model = V4Predictor.load()
     day = pd.Timestamp(cutoff.date())
+    if history_end is not None:
+        day = min(day, pd.Timestamp(history_end.date()))
     if model.data_freshness() >= day:
         raise ValueError("V4 history reaches decision date")
     known = model.mega_df.loc[model.mega_df.league.eq(league)]
@@ -53,7 +55,7 @@ def legacy(teams, prices, cutoff):
     return {"V4_A": pred["model_a_prob"], "V4_B": pred["model_b_prob"]}
 
 
-def diagnostic(result, *, replay=False, availability=None):
+def diagnostic(result, *, replay=False, availability=None, history_end=None):
     """Keep the historical replay independent of local live models and current feeds."""
     p = result["ht_draw"]
     values = {"market": p}
@@ -94,7 +96,10 @@ def diagnostic(result, *, replay=False, availability=None):
     for name, run, time in (("Stage 3", stage_three, instant(result["kickoff"]).date()),
                             ("V4", legacy, cutoff)):
         try:
-            output = run(teams, ft, time)
+            if name == "V4" and history_end is not None:
+                output = legacy(teams, ft, time, history_end)
+            else:
+                output = run(teams, ft, time)
             if not all(isfinite(x) and 0 <= x <= 1 for x in output.values()):
                 raise ValueError("Invalid probability")
             values.update(output)

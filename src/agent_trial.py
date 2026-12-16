@@ -6,7 +6,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from src.prematch import candidate_a, draw_probability, instant
+from src.prematch import assess, candidate_a, draw_probability, instant
 
 ROOT = Path("data/processed/daily_trial")
 START = datetime(2026, 12, 16, tzinfo=UTC)
@@ -21,7 +21,7 @@ def baseline(ht, ft):
 
 
 def rank(games):
-    """Freeze all selections, including those outside the displayed shortlist."""
+    """Order by gross expected units per stake, then a stable fixture ID."""
     counts = Counter(g["id"] for g in games)
     if any(n != 1 for n in counts.values()):
         raise ValueError("Duplicate event")
@@ -98,6 +98,8 @@ def record(game, now):
         raise ValueError("Expired or retrospective trial")
     if not game["selected"] or game.get("restriction") or game["gross_edge"] <= 0:
         raise ValueError("Only Stage 3 A single selections can enter")
+    if game["id"] != checksum(game["fixture"])[:20] or set(game) & {"result", "draw", "ht", "score"}:
+        raise ValueError("Require a fixture key and no results")
     path = ROOT / "forecasts" / (game["id"] + ".json")
     if not path.exists():
         seal(path, game)
@@ -119,6 +121,10 @@ def review(submission, now):
         raise ValueError("Supply the agent and model version")
     rows = submission["decisions"]
     actions = choices(rows, [r["id"] for r in rows])
+    evidence = submission.get("facts", {})
+    if (not isinstance(evidence, dict) or not set(evidence) <= set(actions)
+            or set(submission) - {"agent", "decisions", "facts"}):
+        raise ValueError("Supply evidence only for submitted decisions")
     pending = []
     for key, action in actions.items():
         game = _forecast(key)
@@ -128,7 +134,12 @@ def review(submission, now):
         path = ROOT / "reviews" / (key + ".json")
         if path.exists():
             raise ValueError("Decision already recorded")
-        pending.append((path, {**action, "agent": agent, "forecast": checksum(game),
+        facts = []
+        if key in evidence:
+            data = {"fixture": game["fixture"], "kickoff": game["kickoff"],
+                    "quotes": [game["quote"]], "facts": evidence[key]}
+            facts = assess(data, now)["context"]
+        pending.append((path, {**action, "agent": agent, "facts": facts, "forecast": checksum(game),
                                "reviewed_at": now.isoformat()}))
     for path, payload in pending:
         seal(path, payload)
@@ -169,6 +180,7 @@ def settle(results, now):
 
 def report():
     rows = []
+    reviewers = Counter()
     total = default = 0
     for path in sorted((ROOT / "forecasts").glob("*.json")):
         total += 1
@@ -183,6 +195,7 @@ def report():
             choice = read(decision)
             if choice["forecast"] != checksum(game):
                 raise ValueError("Review does not match forecast")
+            reviewers[choice["agent"]] += 1
             action = choice["action"]
         else:
             default += 1
@@ -190,5 +203,10 @@ def report():
             raise ValueError("Score does not match forecast")
         rows.append(dict(id=game["id"], kickoff=game["kickoff"], price=game["price"],
                          action=action, draw=score["ht"][0] == score["ht"][1]))
+    stats = comparison(rows)
+    if total > len(rows):
+        stats["verdict"] = "Incomplete settlement"
+    elif len(reviewers) > 1:
+        stats["verdict"] = "Mixed reviewers. Descriptive results only."
     return {"selected": total, "outstanding": total-len(rows), "default_keep": default,
-            **comparison(rows), "recommendation": "NO BET"}
+            "reviewers": dict(reviewers), **stats, "recommendation": "NO BET"}

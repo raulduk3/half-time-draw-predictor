@@ -129,11 +129,21 @@ def main():
     mode.add_argument("--series", help="List public first-half events, e.g. KXUECL1H")
     mode.add_argument("--kalshi", metavar="TICKER", help="Get public exchange asks")
     mode.add_argument("--fpl", type=int, metavar="ID", help="Get Premier League team news")
+    mode.add_argument("--today", action="store_true", help="Rank today's upcoming fixtures for paper review")
+    mode.add_argument("--review", action="store_true", help="Record agent decisions from JSON before kickoff")
+    mode.add_argument("--pending", action="store_true", help="List completed fixtures due for a score check")
+    mode.add_argument("--settle", action="store_true", help="Attach final half-time scores from JSON")
+    mode.add_argument("--report", action="store_true", help="Compare Stage 3 A with the agent's paper decisions")
+    parser.add_argument("--zone", default="America/Chicago", help="Local time zone for --today")
     parser.add_argument("--with-quotes", action="store_true", help="Pair --fpl with JSON on stdin")
     args = parser.parse_args()
     if args.with_quotes and args.fpl is None:
         parser.error("--with-quotes requires --fpl")
     try:
+        if args.today or args.review or args.pending or args.settle or args.report:
+            from src.daily import run
+            print(json.dumps(run(args), allow_nan=False))
+            return 0
         from src import model_panel
         news = sheet = None
         if args.series or args.kalshi:

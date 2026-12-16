@@ -22,7 +22,10 @@ ALIASES = {"Manchester City": "Man City", "Manchester Utd": "Man United", "Notti
            "Wolverhampton": "Wolves", "Hull City": "Hull", "E Frankfurt": "Ein Frankfurt",
            "Cologne": "FC Koln", "Monchengladbach": "M'gladbach", "Athletic Bilbao": "Ath Bilbao",
            "Atletico Madrid": "Ath Madrid", "Celta de Vigo": "Celta", "Espanyol": "Espanol",
-           "Real Betis": "Betis", "PSV": "PSV Eindhoven", "Alkmaar": "AZ Alkmaar"}
+           "Real Betis": "Betis", "PSV": "PSV Eindhoven", "Alkmaar": "AZ Alkmaar",
+           "ADO Den Haag": "Den Haag", "Twente Enschede": "Twente", "AC Monza": "Monza",
+           "FC St Pauli": "St Pauli", "Deportivo": "La Coruna", "Sheffield Utd": "Sheffield United",
+           "West Bromwich": "West Brom"}
 
 
 def upcoming(kickoff, now, zone):
@@ -151,6 +154,10 @@ def fetch(zone):
 
 def today(games, now, zone):
     upcoming_games = [g for g in games if upcoming(instant(g["kickoff"]), now, zone)]
+    # A single offer takes precedence over a multi-only line for the same fixture.
+    singles = {g["fixture"] for g in upcoming_games if g.get("quotes") and not g.get("restriction")}
+    upcoming_games = [g for g in upcoming_games if g["fixture"] not in singles
+                      or (g.get("quotes") and not g.get("restriction"))]
     counts = Counter(g["fixture"] for g in upcoming_games)
     ready, skipped = [], []
     for game in upcoming_games:
