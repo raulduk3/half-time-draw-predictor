@@ -43,3 +43,15 @@ class ScorelessTests(unittest.TestCase):
         pd.testing.assert_frame_equal(original.iloc[:3].sort_values(s.KEY).reset_index(drop=True),
                                       changed.iloc[:3].sort_values(s.KEY).reset_index(drop=True))
         self.assertNotEqual(original.home_xg_for.iloc[-1], changed.home_xg_for.iloc[-1])
+
+    def test_scoreless_prices(self):
+        rows = pd.DataFrame({"Date": ["2024-04-01"], "league": "E0", "HomeTeam": "A",
+                             "AwayTeam": "B", "Match_ID": "x", "Bookie_OU_HT_0_5": "book",
+                             s.UNDER: 3., s.OVER: 1.4, "Odd_X_HT": 2.})
+        self.assertAlmostEqual(s.direct_prices(rows)[0], 1.4 / 4.4)
+        for other in (rows.assign(Match_ID="y"), rows.assign(HomeTeam="C")):
+            with self.assertRaises(ValueError):
+                s.direct_prices(pd.concat([rows, other]))
+        for bad in (np.nan, np.inf, 1.):
+            with self.assertRaises(ValueError):
+                s.direct_prices(rows.assign(Over_HT_0_5=bad))

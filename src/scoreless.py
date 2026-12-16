@@ -93,3 +93,15 @@ def prior_form(games, stats):
             totals[league] += np.nan_to_num(actual)
             counts[league] += np.isfinite(actual)
     return pd.DataFrame(records, columns=KEY + names)
+
+
+def direct_prices(rows):
+    book = rows["Bookie_OU_HT_0_5"].astype("string").str.strip()
+    if (rows[KEY + ["Match_ID"]].isna().any().any() or rows.duplicated(KEY).any()
+            or rows.Match_ID.duplicated().any() or book.fillna("").eq("").any()):
+        raise ValueError("Require one named book and one price pair per match")
+    prices = rows[[UNDER, OVER]].to_numpy(float)
+    if not (np.isfinite(prices) & (prices > 1)).all():
+        raise ValueError("Invalid first-half 0.5 goal price")
+    implied = 1 / prices
+    return implied[:, 0] / implied.sum(axis=1)
