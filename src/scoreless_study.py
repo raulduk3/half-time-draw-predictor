@@ -191,7 +191,7 @@ def report():
             detail = json.dumps([metric_json(g) for g in reports], allow_nan=False)
             (OUT / f"{name}_metrics.json").write_text(detail + "\n")
         analysis[name] = stats
-    content = json.dumps(analysis, indent=2, allow_nan=False)
+    content = json.dumps(analysis, indent=2, allow_nan=False, default=np.generic.item)
     (OUT / "summary.json").write_text(content + "\n")
     print(content)
 
