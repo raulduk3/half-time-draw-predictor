@@ -45,3 +45,22 @@ class LivePanelTests(unittest.TestCase):
         markets[0]["event_ticker"] = "other"
         with self.assertRaises(ValueError):
             prices(game, ticker, markets, *args)
+
+    def test_model_panel(self):
+        from unittest.mock import patch
+        from src import model_panel as panel
+        sample = dict(fixture="E0 | North v South | 2026-12-01", kickoff="2026-12-01T15:00Z",
+                      as_of="2026-12-01T14:00Z", ht_draw=.43, book="bet365",
+                      stage3_a_reference={"ht_draw": .41},
+                      quotes=[dict(ft_1x2=[2, 3, 4], observed_at="2026-12-01T14:00Z")])
+        with patch.object(panel, "legacy", side_effect=ValueError("stale")) as old, \
+             patch.object(panel, "stage_three", return_value={"B": .4, "C": .4, "D": .4}) as stage:
+            replay = panel.diagnostic(sample, replay=True)
+            old.assert_not_called()
+            stage.assert_not_called()
+            self.assertEqual(set(replay["probabilities"]), {"market", "A"})
+            result = panel.diagnostic(sample)
+            self.assertIn("B", result["probabilities"])
+            self.assertNotIn("V4_B", result["probabilities"])
+            self.assertIn("stale", result["notes"][0])
+            self.assertIsNone(panel.identify(dict(sample, fixture="E0 | North v South | 2026-12-02")))
