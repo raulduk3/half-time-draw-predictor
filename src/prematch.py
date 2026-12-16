@@ -124,19 +124,51 @@ def assess(snapshot, cutoff):
 
 def main():
     parser = argparse.ArgumentParser(description="Read one match as JSON from standard input.")
-    parser.add_argument("--replay", metavar="ISO_TIME", help="Use a historical decision time")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--replay", metavar="ISO_TIME", help="Use a historical decision time")
+    mode.add_argument("--series", help="List public first-half events, e.g. KXUECL1H")
+    mode.add_argument("--kalshi", metavar="TICKER", help="Get public exchange asks")
+    mode.add_argument("--fpl", type=int, metavar="ID", help="Get Premier League team news")
+    parser.add_argument("--with-quotes", action="store_true", help="Pair --fpl with JSON on stdin")
     args = parser.parse_args()
+    if args.with_quotes and args.fpl is None:
+        parser.error("--with-quotes requires --fpl")
     try:
-        snapshot = json.load(sys.stdin)
+        from src import model_panel
+        news = None
+        if args.series or args.kalshi:
+            from src import live_prices
+            if args.series:
+                print(json.dumps(live_prices.available(args.series)))
+                return 0
+            snapshot = live_prices.fetch(args.kalshi)
+        elif args.fpl is not None:
+            from src import live_teams
+            news = live_teams.fetch(args.fpl)
+            if not args.with_quotes:
+                print(json.dumps({**news, "recommendation": "NO BET",
+                                  "reason": "No half-time prices supplied."}))
+                return 0
+            snapshot = live_teams.attach(json.load(sys.stdin), news)
+        else:
+            snapshot = json.load(sys.stdin)
         now = datetime.now(UTC)
         cutoff = instant(args.replay) if args.replay is not None else now
         if cutoff > now:
             raise ValueError("The decision time cannot be in the future")
         result = assess(snapshot, cutoff)
         result["mode"] = "replay" if args.replay is not None else "live"
+        if news:
+            result["availability"] = news["availability"]
+            result["fixture_source"] = news["fixture_source"]
+        panel = model_panel.diagnostic(result, replay=args.replay is not None,
+                                       availability=result.get("availability"))
+        price = snapshot["quotes"][-1]["ht_1x2"][1]
+        result["models"] = panel
+        result["decision"] = model_panel.decision(panel, price)
         print(json.dumps(result, allow_nan=False))
-    except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as error:
-        print(json.dumps({"error": str(error)}), file=sys.stderr)
+    except (ValueError, KeyError, TypeError, OverflowError, AttributeError, OSError) as error:
+        print(json.dumps({"error": str(error), "recommendation": "NO BET"}), file=sys.stderr)
         return 2
     return 0
 
