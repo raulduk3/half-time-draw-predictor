@@ -35,6 +35,39 @@ Every rule had a negative total when the net payout on wins fell by 2%.
 See [the experiment report](STAGE3.md) for the data checks, selection, fixed stake rule and all group results.
 Reproduce these rows from the saved forecasts with `source .venv/bin/activate && python -m src.experiments report`.
 
+## Changes to the starting team
+
+A regular started at least four of the previous five available league matches in the same season.
+The model counted missing regulars by their last recorded position and the difference in counts between teams.
+The Premier League subset also used injury and doubt counts from FPL snapshots before midnight UTC on match day.
+
+| Period | Training | Validation | Test |
+| --- | ---: | ---: | ---: |
+| Five leagues | 2,708 | 1,508 | 2,301 |
+| Premier League subset | 631 | 329 | 519 |
+
+Training ends before July 2023. Validation ends before July 2024. Each test starts after validation.
+All test predictions preceded settlement. The Stage 3 team statistics use results before July 2023 only.
+Validation selected the regularization and the weights. The test used no V4 outputs.
+
+| Forecast | Five leagues, Brier | Premier League, Brier |
+| --- | ---: | ---: |
+| Direct half-time market | 0.236667 | 0.229435 |
+| Calibrated market | 0.236561 | 0.229134 |
+| Market and lineup changes | 0.236687 | 0.229073 |
+| Market and injury counts | — | 0.232684 |
+| Market, injury counts and lineup changes | — | 0.232349 |
+| Market controls and Stage 3 blend | 0.237210 | — |
+
+The Brier difference for lineup changes versus the calibrated market was +0.000125. The paired 95% interval was −0.000172 to +0.000423.
+The blend performed worse than the direct market. The 95% interval for that difference was +0.000161 to +0.000914.
+The estimates use 2,000 paired date samples with seed 42.
+
+These archives lack lineup publication and price observation times. The results measure a historical association.
+Earlier studies used the same fixtures. No prospective return follows from these numbers.
+
+Run `source .venv/bin/activate && python -m src.lineup_study report`. Read the split dates and weights with `cat data/processed/team_changes/run/freeze.json`.
+
 ## Scoreless first halves
 
 The target here is 0–0. The direct benchmark uses the two first-half prices for under and over 0.5 goals.

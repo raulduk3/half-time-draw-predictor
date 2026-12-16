@@ -6,19 +6,39 @@ The difference between these estimates does not establish a profit. An earlier b
 
 ## One pre-match check
 
-Ask an agent to use [half-time-check](.agents/skills/half-time-check/SKILL.md) for one fixture. The agent supplies prices and timestamped facts. The command reads one JSON object from standard input. It has no network or account access.
+Ask an agent to use [half-time-check](.agents/skills/half-time-check/SKILL.md) for one fixture. The command returns JSON. It cannot place a bet. The decision stays at `NO BET` because the weighted forecast lost accuracy against direct half-time prices.
 
-Try the synthetic example from the repository root.
+Run these examples from the project root. Only the first command is offline. Event availability changes.
 
 ```sh
 source .venv/bin/activate && python -m src.prematch --replay 2026-02-01T14:30:00Z < .agents/skills/half-time-check/example.json
+source .venv/bin/activate && python -m src.prematch --series KXEPL1H
+source .venv/bin/activate && python -m src.prematch --kalshi FIRST_HALF_EVENT_TICKER
+source .venv/bin/activate && python -m src.prematch --fpl FIXTURE_ID
+source .venv/bin/activate && python -m src.prematch --fpl FIXTURE_ID --with-quotes < snapshot.json
 ```
 
-For a live check, omit `--replay`. Supply one or two quotes from the same bookmaker. Use home, draw and away order. Use actual observation times with UTC offsets. The command checks the supplied times and fixture identifiers. It cannot authenticate a source or timestamp.
+Use a [future FPL fixture ID](https://fantasy.premierleague.com/api/fixtures/?future=1) for Premier League news. The command checks the last five completed league matches. It omits ambiguous starter histories. FPL status flags can change. Confirmed starters require a separate official source. See the skill for the optional team sheet format.
 
-The primary estimate comes from the last direct half-time price group after proportional margin removal. The change uses percentage points. A single quote has no change estimate. The optional full-time quote supplies a separate Stage 3 A reference. News and lineup text have no numerical weight.
+Kalshi supplies public exchange asks before fees. The observation time is the retrieval time. The tool cannot authenticate a manual quote. Supply bookmaker prices on standard input in [this format](.agents/skills/half-time-check/example.json). Omit all flags for a live manual snapshot. A quote requires home, draw and away prices for the half-time result. Full-time odds cannot replace them.
 
-Stage 3 A used training dates through 2018-08-18 and validation dates from 2018-08-19 through 2022-04-29. The command uses only its two frozen parameters. It rejects quotes through the validation end date and accepts no outcome fields. It reads no match history. For an independent evaluation, save the inputs and predictions before kickoff. Keep results separate until settlement. Reserve new fixtures for the test.
+The main forecast removes the margin from direct half-time prices. A single quote has no change estimate. For E0, D1, F1, I1 and SP1, a correctly named fixture and full-time odds enable the local Stage 3 and V4 models. The optional models require the saved files. The historical blend uses the frozen Stage 3 forecasts and market controls. V4 and team news have zero decision weight. The scoreless experiments predict a different target.
+
+Replay accepts no current feed. It uses the direct market and optional frozen Stage 3 A calculation. Stage 3 A used training dates through 2018-08-18 and validation dates through 2022-04-29. The tool excludes earlier quotes through the validation end date.
+
+## Lineup experiment
+
+Read the saved test with `source .venv/bin/activate && python -m src.lineup_study report`. See [the evaluation](docs/EVALUATION.md) for the comparison. The local folder is `data/processed/team_changes/run/`.
+
+For a new checkout, restore the original Stage 3 artifacts and the price archive first. The first two commands below need public downloads if files are absent. The study refuses to replace a frozen or settled run.
+
+```sh
+source .venv/bin/activate && python -c 'from src.scoreless_data import sources; sources(fetch=True)'
+source .venv/bin/activate && python -m src.team_archive
+source .venv/bin/activate && python -m src.lineup_study freeze
+source .venv/bin/activate && python -m src.lineup_study settle
+source .venv/bin/activate && python -m src.lineup_study report
+```
 
 ## Offline evidence
 
