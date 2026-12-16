@@ -4,7 +4,7 @@ This file is for each agent and each person that works in this repository. It ho
 file of the repository states.
 
 The settings of the project are not in this file: the project record holds them. Print them with
-`dev-project brief`.
+`raspy-project brief`.
 
 ## Commands
 
@@ -36,7 +36,7 @@ The run command is the offline demo. It calls no service.
 ## Facts
 
 - The specification is in `docs/spec/`. It holds only behavior that the code shows. Change it with
-  `dev-spec`, not by hand.
+  `raspy-spec`, not by hand.
 - A rule that a test disproves stays in the tests as an expected failure. It is no requirement.
   `docs/TRUTH.md` lists these rules.
 - The bet tracker, the daily log, the clients of the odds service and the scrapers have no test
