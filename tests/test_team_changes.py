@@ -28,3 +28,18 @@ class TeamChangeTests(unittest.TestCase):
         self.assertEqual(b.iloc[1].absent_defence, 21)
         with self.assertRaises(ValueError):
             tc.changes(data.assign(Date=data.Date.min()))
+
+    def test_availability_cutoff(self):
+        data = starters()
+        with self.assertRaises(ValueError):
+            tc.changes(data.iloc[1:])
+        with self.assertRaises(ValueError):
+            tc.changes(data.assign(player_id=1))
+        sides = data.iloc[[0, 11]][tc.KEY + ["side"]].copy()
+        sides["observed_at"] = "2023-07-31T20:00:00Z"
+        sides["injured"], sides["doubtful"] = [1, 2], [0, 1]
+        self.assertEqual(tc.availability(sides).injured.tolist(), [3])
+        for date in ("2023-08-01T00:00:00Z", "2023-10-01T12:00:00Z", "2023-06-01T00:00:00Z",
+                     "2023-07-31T20:00:00"):
+            sides.loc[0, "observed_at"] = date
+            self.assertTrue(tc.availability(sides).empty)

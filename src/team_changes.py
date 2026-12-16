@@ -56,3 +56,19 @@ def changes(starters):
             records.append([*key, attack, defence, len(roles) - attack - defence,
                             abs(len(lost[0]) - len(lost[1]))])
     return pd.DataFrame(records, columns=KEY + CHANGES)
+
+
+def availability(sides):
+    """Only use status snapshots archived before 00:00 UTC on the match date."""
+    rows = sides[KEY + ["side", "observed_at", "injured", "doubtful"]].copy()
+    when = pd.to_datetime(rows.observed_at, utc=True, format="mixed", errors="coerce")
+    cutoff = pd.to_datetime(rows.Date, utc=True).dt.normalize()
+    counts = rows[["injured", "doubtful"]]
+    valid = (counts.ge(0) & counts.mod(1).eq(0)).all(axis=1)
+    valid &= when.lt(cutoff) & when.ge(cutoff - pd.Timedelta(days=7))
+    valid &= rows.observed_at.astype(str).str.endswith(("Z", "+00:00"))
+    if rows.duplicated(KEY + ["side"]).any() or not rows.side.isin(["home", "away"]).all():
+        raise ValueError("Ambiguous availability report")
+    rows = rows[valid].copy()
+    paired = rows.groupby(KEY).side.transform("size").eq(2)
+    return rows[paired].groupby(KEY, as_index=False)[["injured", "doubtful"]].sum()
