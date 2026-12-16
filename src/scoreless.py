@@ -17,7 +17,7 @@ OVER = "Over_HT_0_5"
 
 def target(scores):
     half = scores[["HTHG", "HTAG"]].to_numpy(float)
-    if not (np.isfinite(half) & (half >= 0) & (half % 1 == 0)).all():
+    if not (np.isfinite(half) & (half >= 0) & (half == np.floor(half))).all():
         raise ValueError("Require two complete half-time scores")
     return (half == 0).all(axis=1).astype(int)
 
@@ -56,3 +56,40 @@ def level_chances(events, team_ids):
             if shot["outcome"]["name"] == "Goal":
                 break
     return counts
+
+
+def prior_form(games, stats):
+    """Shrink each team's last 12 matches toward four prior league observations."""
+    if games.duplicated(KEY).any() or games[KEY].isna().any().any():
+        raise ValueError("Missing or repeated fixture")
+    names = [f"{side}_{stat}_{use}" for side in ("home", "away")
+             for stat in stats for use in ("for", "against")]
+    columns = [f"{side}_{stat}" for stat in stats for side in ("home", "away")]
+    form = games[KEY + columns].copy()
+    form["Date"] = pd.to_datetime(form.Date).dt.normalize()
+    histories = defaultdict(lambda: deque(maxlen=12))
+    totals = defaultdict(lambda: np.zeros(len(columns)))
+    counts = defaultdict(lambda: np.zeros(len(columns)))
+    records = []
+    for date, daily in form.groupby("Date", sort=True):
+        updates = []
+        for values in daily.itertuples(index=False, name=None):
+            _, league, home, away, *actual = values
+            means = totals[league] / np.maximum(counts[league], 1)
+            features = []
+            for team in (home, away):
+                history = histories[league, team]
+                while history and (date - history[0][0]).days > 365:
+                    history.popleft()
+                past = np.array([v for _, v in history]).reshape(-1, len(columns))
+                n = np.isfinite(past).sum(axis=0)
+                features.extend((np.nansum(past, axis=0) + 4 * means) / (n + 4))
+                actual = np.array(actual, dtype=float)
+                updates.append((history, league, actual))
+                actual = actual.reshape(-1, 2)[:, ::-1].ravel()
+            records.append([date, league, home, away, *features])
+        for history, league, actual in updates:
+            history.append((date, actual))
+            totals[league] += np.nan_to_num(actual)
+            counts[league] += np.isfinite(actual)
+    return pd.DataFrame(records, columns=KEY + names)
