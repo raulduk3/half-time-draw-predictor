@@ -29,3 +29,37 @@ def link_players(starters, shots):
 
     lookup = unique(starters, "player_id")[identity + ["player_id"]].drop_duplicates()
     return unique(shots, "shooter_id").merge(lookup, on=identity, validate="many_to_one")
+
+
+def prior_stats(starts, linked, chances):
+    """Sum earlier days only. An uncovered fixture contributes no exposure."""
+    rows = starts[["Date", "player_id", "game_id", "side"]].copy()
+    rows["Date"] = pd.to_datetime(rows.Date).dt.normalize()
+    rows.loc[rows.Date >= tc.TEST, "game_id"] = np.nan
+    rows["starts"] = rows.game_id.notna().astype(int)
+    credits = linked.groupby(["game_id", "player_id"]).xg.agg(shots="size", xg="sum")
+    conceded = chances.groupby(["game_id", "side"]).xg.sum().rename("against")
+    rows["opponent"] = rows.side.map({"home": "away", "away": "home"})
+    rows = rows.join(credits, on=["game_id", "player_id"]).join(conceded, on=["game_id", "opponent"])
+    keys = ["player_id", "Date"]
+    daily = rows.groupby(keys, sort=True)[["starts", "shots", "xg", "against"]].sum()
+    totals = daily.groupby(level=0).cumsum()
+    prior = totals.groupby(level=0).shift(fill_value=0)
+    return rows[keys].join(prior, on=keys)
+
+
+def lineup_features(starters, prior):
+    """Shrink sparse histories toward fixed per-start means for ten starts."""
+    rows = starters[KEY + ["side"]].copy()
+    if (not rows.side.isin(["home", "away"]).all()
+            or not rows.groupby(KEY + ["side"]).size().eq(11).all()
+            or not starters.groupby(KEY).player_id.nunique().eq(22).all()):
+        raise ValueError("Require two distinct starting elevens")
+    for stat, mean in {"shots": .35, "xg": .035, "against": .385}.items():
+        rows[stat] = (prior[stat] + 10 * mean) / (prior.starts + 10)
+    rows["known"] = prior.starts.gt(0)
+    sides = rows.groupby(KEY + ["side"]).agg(shots=("shots", "sum"), xg=("xg", "sum"),
+                                            against=("against", "mean"), known=("known", "sum"))
+    wide = sides.unstack("side")
+    wide.columns = [f"{side}_{stat}" for stat, side in wide.columns]
+    return wide.reset_index()
