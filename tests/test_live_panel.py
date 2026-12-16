@@ -64,3 +64,18 @@ class LivePanelTests(unittest.TestCase):
             self.assertNotIn("V4_B", result["probabilities"])
             self.assertIn("stale", result["notes"][0])
             self.assertIsNone(panel.identify(dict(sample, fixture="E0 | North v South | 2026-12-02")))
+
+    def test_bet_decision(self):
+        from src.model_panel import decision
+        prices = {"market": .4, "calibrated": .4, "A": .4, "B": .4, "V4_B": .99}
+        for odds in (2, 4):
+            result = decision({"probabilities": prices}, odds)
+            self.assertAlmostEqual(result["research_blend"], .4)
+            self.assertEqual(result["gross_break_even"], 1 / odds)
+            self.assertEqual(result["recommendation"], "NO BET")
+            self.assertNotIn("V4_B", result["weights"])
+        del prices["B"]
+        self.assertIsNone(decision({"probabilities": prices}, 4)["research_blend"])
+        for bad in (1., float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                decision({"probabilities": prices}, bad)
