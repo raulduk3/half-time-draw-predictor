@@ -1,6 +1,9 @@
 """One pre-match snapshot in, one half-time draw assessment out. No fitting or I/O in assess."""
 
+import argparse
 from datetime import UTC, datetime
+import json
+import sys
 from math import exp, isfinite, log
 from urllib.parse import urlsplit
 
@@ -76,6 +79,19 @@ def evidence(snapshot, times):
     return context
 
 
+# The two fitted parameters of the frozen Stage 3 candidate A (not V4).
+# SHA-256 of models/experiments/A/model.pkl:
+# e97194f9c2d0b4c2e220f6a1e2cc468dba9203b87738586d821d52aabf1896eb
+FIT_END = "2018-08-18"
+VALIDATION_END = "2022-04-29"
+
+
+def candidate_a(prices):
+    p = min(max(draw_probability(prices), 1e-12), 1 - 1e-12)
+    logit = 0.3880941456180672 + 0.6846015684970469 * log(p / (1 - p))
+    return min(max(1 / (1 + exp(-logit)), 1e-9), 1 - 1e-9)
+
+
 def assess(snapshot, cutoff):
     fields(snapshot, {"fixture", "kickoff", "quotes"}, {"facts"})
     quotes = snapshot["quotes"]
@@ -92,6 +108,15 @@ def assess(snapshot, cutoff):
         if not quote["book"].strip() or quote["book"] != quotes[0]["book"]:
             raise ValueError("Use one bookmaker for both quotes")
     times = check_times(snapshot, cutoff)
+    if times[0].date().isoformat() <= VALIDATION_END:
+        raise ValueError("Quote overlaps training or validation")
+    reference = None
+    for quote in quotes:
+        if "ft_1x2" in quote:
+            draw_probability(quote["ft_1x2"])
+    if "ft_1x2" in quotes[-1]:
+        reference = {"ht_draw": candidate_a(quotes[-1]["ft_1x2"]),
+                     "fit_end": FIT_END, "validation_end": VALIDATION_END}
     return {"fixture": fixture, "kickoff": snapshot["kickoff"], "as_of": cutoff.isoformat(),
             "book": quotes[0]["book"], "quotes": quotes, **market_update(quotes),
-            "context": evidence(snapshot, times)}
+            "stage3_a_reference": reference, "context": evidence(snapshot, times)}

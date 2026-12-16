@@ -67,3 +67,25 @@ class PreMatchTests(unittest.TestCase):
             self.quote["ht_1x2"] = prices
             with self.assertRaises(ValueError):
                 prematch.assess(self.snapshot, self.cutoff)
+
+    def test_no_leakage(self):
+        from unittest.mock import patch
+
+        self.quote["ft_1x2"] = [2, 3, 3]
+        with patch("builtins.open", side_effect=AssertionError("Unexpected data access")), \
+             patch("pathlib.Path.open", side_effect=AssertionError("Unexpected file access")):
+            result = prematch.assess(self.snapshot, self.cutoff)
+        reference = result["stage3_a_reference"]
+        self.assertLess(reference["fit_end"], reference["validation_end"])
+        self.assertLess(reference["validation_end"], self.quote["observed_at"][:10])
+        self.assertEqual(result["ht_draw"], .25)
+        self.assertAlmostEqual(reference["ht_draw"], .44048352564923715)
+        for key in ("HTHG", "HTAG", "result", "test_rows", "model"):
+            for row in (self.snapshot, self.quote, self.fact):
+                row[key] = 1
+                with self.assertRaises(ValueError):
+                    prematch.assess(self.snapshot, self.cutoff)
+                del row[key]
+        self.quote["observed_at"] = "2022-04-30T00:30:00+01:00"
+        with self.assertRaises(ValueError):
+            prematch.assess(self.snapshot, self.cutoff)
