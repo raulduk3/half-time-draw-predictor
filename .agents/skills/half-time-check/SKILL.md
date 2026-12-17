@@ -13,6 +13,10 @@ For a results request, go directly to the score check below.
 
 1. Run `./half-time`. For a different local day boundary use `./half-time --today --zone Europe/London`.
    Read the JSON. Report feed errors, missing prices and restrictions. Never promote an excluded fixture.
+   Count fixtures in `ranked` once. Check `alternatives` for other bookmaker prices and restrictions.
+   Use `exchanges` for context only. Their gross YES asks exclude fees and can cover the same games.
+   The two Polymarket quotes can come from different times. Never count feed totals as unique games.
+   Keep each machine's local trial separate. Never pool duplicate forecasts.
 2. Review every item in `paper_review` using [review.md](review.md). Use the original quote in that list.
    The command orders singles by Stage 3 A's gross expected return. The calling agent makes the final paper shortlist.
    A high draw probability alone does not qualify a match. Do not invent an AI probability.

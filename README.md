@@ -18,7 +18,17 @@ Use the existing Python environment from the project root.
 
 The first command retrieves upcoming fixtures for the current Chicago date and returns JSON.
 Use `./half-time --today --zone Europe/London` for a different time zone.
-The public sources are [sgodds](https://sgodds.com/football/current-odds) for Singapore Pools and [Nesine](https://www.nesine.com/iddaa).
+The bookmaker feeds are [sgodds](https://sgodds.com/football/current-odds) for Singapore Pools,
+[Nesine](https://www.nesine.com/iddaa) and [Stake Argentina](https://pba.stake.bet.ar/sports/soccer).
+The tool uses the public competition pages for selected Stake leagues. A page can omit fixtures.
+The board keeps one single per known fixture. It selects the highest half-time draw price and uses
+that bookmaker's full-time prices for Stage 3 A. The book name breaks ties.
+The `alternatives` field lists the other quotes. Name matches use an explicit list of aliases.
+Unknown translations can still split a match. Check the teams and kickoff before a paper review.
+The `exchanges` field lists [Kalshi](https://docs.kalshi.com/api-reference/market/get-markets)
+and [Polymarket](https://docs.polymarket.com/api-reference/sports/get-valid-sports-market-types)
+separately. Their gross YES asks exclude fees. Polymarket uses separate requests for the two markets.
+Exchange quotes cannot enter the paper trial. Counts per source can include the same fixture.
 The sources cover a subset of games. Retrieval time cannot prove when a price changed or whether a bookmaker will accept it.
 The tool excludes missing quotes, ambiguous fixtures and offers that require multiple selections from the single-bet trial.
 
@@ -31,6 +41,7 @@ The second command compares the paper records. It never trains a model.
 
 The tool keeps forecasts, reviews and final results in separate folders under `data/processed/daily_trial/`.
 Preserve this local folder between sessions. A fresh checkout does not contain past reviews.
+Each installation has its own paper ledger. Do not combine records from separate machines.
 The records use exclusive creation and checksums. They cannot authenticate a source or prevent a person from rewriting local files.
 The report measures gross hypothetical units and a separate 2% reduction in net winnings. It does not estimate execution costs.
 
