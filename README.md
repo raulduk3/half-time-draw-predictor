@@ -36,6 +36,10 @@ The tool ranks singles by Stage 3 A probability times the half-time draw price m
 It records the first positive estimate per fixture in a local paper ledger.
 Only the agent can reject a selection. It cannot add a bet or change its price.
 The skill gives the JSON formats for `--review`, `--pending` and `--settle`.
+The skill leads with each half-time draw pick, the price, kickoff and reason.
+The daily scan and `--review` return `picks` and `passes`. The review response covers only the submitted decisions.
+Only a reviewed keep qualifies as a `PAPER BET`. A new bookmaker, price or kickoff removes the current pick.
+The original decision stays in the trial. If no pick qualifies, the skill explains the closest exclusions.
 No timely review means the agent keeps the original paper selection. The review window ends after 15 minutes or at kickoff, whichever comes first.
 The second command compares the paper records. It never trains a model.
 

@@ -1,6 +1,6 @@
 ---
 name: half-time-check
-description: Rank today's upcoming football matches for half-time draws. Check bookmaker odds, forecasts, team news and confirmed lineups. Review Stage 3 A paper selections, check a single match or report the prospective trial.
+description: Show which football matches to pick for a half-time draw today and why. Compare odds, forecasts and team news. Review paper bets, check a single match or report the trial.
 ---
 
 Run from the project root. Outside the project, first run `cd "$HOME/.local/share/half-time-check"`.
@@ -33,14 +33,26 @@ For a results request, go directly to the score check below.
 {"agent":"agent and version","decisions":[{"id":"ID from paper_review","action":"reject","reason":"Both team estimates fall below break-even."}]}
 ```
 
-5. Give the decision first. The real-money recommendation remains NO BET.
-   List up to three kept paper candidates in descending order of gross edge.
-   On a repeat scan, label previous keeps with their original price and time. Report any new price separately.
-   Give the local kickoff, price, source, retrieval time, break-even probability, market estimate and Stage 3 A estimate.
-   Give the strongest reason for and against each selection. Link the sources.
-   If there are no candidates, say why. Do not fill the list.
-   Mention known limitations. The time of retrieval cannot establish the bookmaker's last update or acceptance.
+5. Use the final answer format below. Combine `picks` from the scan and the successful review by fixture ID.
+   Use the same rule for `passes`. A review response covers only the decisions in that submission.
+   Do not promote `ranked`, pending reviews or `previously_kept_at_original_price` to picks.
 6. After the review, check any earlier scores. Keep results out of today's forecast and review.
+
+## Final answer
+
+Start with the matches to bet on and why. Call these experimental paper bets. No strategy has proved a return.
+Keep technical checks and coverage counts after the decisions.
+
+- List reviewed picks by descending `gross_edge`. Lead with the best three. Include any others in the full report.
+- For each pick, write “Home v Away — half-time draw at PRICE with BOOK, LOCAL KICKOFF (ZONE).”
+  Link the bookmaker. Give the time of the quote. State the model probability, the break-even probability and the direct market estimate.
+  Explain the specific evidence behind the agent's reason. Give the strongest reason the pick could fail.
+  Say when lineups or team forecasts are unavailable. Never invent an injury or a probability.
+- If the list is empty, lead with “No half-time draw bets today” and explain why.
+  Name the strongest rejected matches and give the reason for each. If no offer cleared break-even, say so.
+  If the data or review is incomplete, state that limitation. Never present a rejected match as a pick.
+- Only use a current offer before kickoff. If the bookmaker, either market or kickoff changes, report the change separately.
+  Never present an old price as available. Retrieval time cannot establish the bookmaker's last update or acceptance.
 
 ## Score check
 
