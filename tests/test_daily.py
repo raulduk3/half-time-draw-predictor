@@ -193,6 +193,7 @@ class DailyTests(unittest.TestCase):
                 patch.object(daily, "datetime") as clock:
             clock.now.return_value = self.now
             before = daily.board("America/Chicago")
+            self.assertEqual(before["recommendation"], "NO BET")
             self.assertEqual(before["picks"], [])
             high, middle, low = before["paper_review"]
             games[0] = game("North", 2.4)
@@ -206,10 +207,11 @@ class DailyTests(unittest.TestCase):
             result = trial.review(dict(agent="offline", decisions=decisions), self.now)
             after = daily.board("America/Chicago")
             for output in (result, after):
-                self.assertEqual(output["recommendation"], "PAPER BET")
+                self.assertEqual(output["recommendation"], "BET")
                 self.assertEqual([x["fixture"] for x in output["picks"]],
                                  ["League | South v Visitors | 2026-12-16", "League | North v Visitors | 2026-12-16"])
                 pick = output["picks"][1]
+                self.assertEqual(pick["recommendation"], "BET")
                 self.assertEqual(pick["bet"], "Half-time draw")
                 self.assertEqual(pick["kickoff"], "2026-12-16T19:30:00+00:00")
                 self.assertEqual((pick["book"], pick["price"], pick["break_even"]), ("Example Book", 2.5, .4))
@@ -217,10 +219,19 @@ class DailyTests(unittest.TestCase):
                 self.assertEqual(pick["source"], "https://example.org/price")
                 self.assertGreater(pick["stage3_a"], pick["break_even"])
                 rejected, = output["passes"]
+                self.assertEqual(rejected["recommendation"], "NO BET")
                 self.assertEqual(rejected["fixture"], "League | West v Visitors | 2026-12-16")
                 self.assertEqual(rejected["reason"], "The other quotes contradict this price.")
             self.assertEqual([g["recommendation"] for g in after["ranked"]],
-                             ["NO BET", "PAPER BET", "PAPER BET", "NO BET"])
+                             ["NO BET", "BET", "BET", "NO BET"])
+
+            # Old paper reviews had no real-money decision. Do not upgrade them on a later scan.
+            path = trial.ROOT / "reviews" / (middle["id"] + ".json")
+            old = trial.read(path)
+            old.pop("recommendation")
+            path.unlink()
+            trial.seal(path, old)
+            self.assertEqual([g["id"] for g in daily.board("America/Chicago")["picks"]], [low["id"]])
 
             # One price still clears the threshold but differs from the reviewed price.
             games[0], games[2] = game("North", 2.4), game("South", 1.8)

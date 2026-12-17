@@ -122,12 +122,13 @@ def shortlist(reviewed):
         quote = game["quote"]
         row = {key: game[key] for key in ("id", "fixture", "kickoff", "price", "observed_at",
                                          "stage3_a", "market", "break_even", "gross_edge", "reason")}
-        row.update(bet="Half-time draw", book=quote["book"], source=quote["source"])
-        if game["review"] == "keep" and game["selected"] and not game.get("restriction"):
+        row.update(bet="Half-time draw", book=quote["book"], source=quote["source"],
+                   recommendation=game["recommendation"])
+        if game["recommendation"] == "BET":
             picks.append(row)
         else:
             passes.append(row)
-    return {"recommendation": "PAPER BET" if picks else "NO BET", "picks": picks, "passes": passes}
+    return {"recommendation": "BET" if picks else "NO BET", "picks": picks, "passes": passes}
 
 
 def review(submission, now):
@@ -154,9 +155,15 @@ def review(submission, now):
             data = {"fixture": game["fixture"], "kickoff": game["kickoff"],
                     "quotes": [game["quote"]], "facts": evidence[key]}
             facts = assess(data, now)["context"]
-        pending.append((path, {**action, "agent": agent, "facts": facts, "forecast": checksum(game),
+        recommendation = "NO BET"
+        if action["action"] == "keep":
+            if not game["selected"] or game.get("restriction") or game["stage3_a"] <= game["break_even"]:
+                raise ValueError("A bet requires an eligible single above break-even")
+            recommendation = "BET"
+        pending.append((path, {**action, "recommendation": recommendation,
+                               "agent": agent, "facts": facts, "forecast": checksum(game),
                                "reviewed_at": now.isoformat()}))
-        reviewed.append(dict(game, review=action["action"], reason=action["reason"]))
+        reviewed.append(dict(game, recommendation=recommendation, reason=action["reason"]))
     result = shortlist(reviewed)
     for path, payload in pending:
         seal(path, payload)

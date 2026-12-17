@@ -95,29 +95,31 @@ def board(timezone):
             same_offer = (prematch.instant(saved["kickoff"]) == prematch.instant(item["kickoff"])
                           and all(saved["quote"][k] == item["quote"][k]
                                   for k in ("book", "ft_1x2", "ht_1x2")))
+            decision = None
             if path.exists():
                 decision = trial.read(path)
                 if decision["forecast"] != trial.checksum(saved):
                     raise ValueError("Review does not match the original quote")
-                item["review"] = decision["action"]
-                item["reason"] = decision["reason"]
                 if decision["action"] == "keep":
                     kept.append({**saved, "reason": decision["reason"]})
-                    if same_offer:
-                        item["recommendation"] = "PAPER BET"
-            elif (now - prematch.instant(saved["observed_at"]) > trial.AGE
-                  or prematch.instant(saved["kickoff"]) <= now):
-                item["review"] = "Original review window expired"
-            elif same_offer:
-                review.append(saved)
-            # Keep the original paper decision separate from any replacement quote.
-            if item.get("review") == "reject":
-                reviewed.append(dict(saved, review="reject", reason=item["reason"]))
+            if decision and decision["action"] == "reject":
+                item.update(review="reject", reason=decision["reason"])
+                reviewed.append(dict(saved, recommendation="NO BET", reason=item["reason"]))
             elif not same_offer:
-                item.update(review="changed", reason="The current offer or kickoff differs from the reviewed one.")
+                item.update(review="changed", reason="The current offer or kickoff differs from the original one.")
                 reviewed.append(item)
-            elif item.get("review") == "keep":
+            elif decision:
+                # Older reviews only authorized a paper selection.
+                if decision["action"] == "keep" and decision.get("recommendation") == "BET":
+                    item.update(review="keep", recommendation="BET", reason=decision["reason"])
+                else:
+                    item.update(review="paper only", reason="The earlier review covered a paper bet only.")
                 reviewed.append(item)
+            elif now - prematch.instant(saved["observed_at"]) > trial.AGE:
+                item.update(review="expired", reason="The original review window expired.")
+                reviewed.append(item)
+            else:
+                review.append(saved)
         ranked.append(item)
     def current(items):
         return [item for item in items
