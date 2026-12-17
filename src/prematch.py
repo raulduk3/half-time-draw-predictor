@@ -140,11 +140,16 @@ def main():
     mode.add_argument("--report", action="store_true", help="Compare Stage 3 A with the agent's paper decisions")
     parser.add_argument("--zone", default="America/Chicago", help="Local time zone for --today")
     parser.add_argument("--with-quotes", action="store_true", help="Pair --fpl with JSON on stdin")
+    parser.add_argument("--research", metavar="FILE",
+                        help="JSON with research weights, rank_by and top (default src/research.json)")
     args = parser.parse_args()
     if args.reviewer and not args.lineups:
         parser.error("--reviewer requires --lineups")
     if args.with_quotes and args.fpl is None:
         parser.error("--with-quotes requires --fpl")
+    if args.research:
+        import os
+        os.environ["HALF_TIME_RESEARCH"] = args.research
     try:
         if args.demo:
             from src.full_panel import demo

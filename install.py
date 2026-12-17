@@ -18,12 +18,12 @@ MODULES = """
 __init__ agent_trial backtest candidates daily daily_prices dixon_coles elo evaluate experiments
 full_panel half_models history lineup_feed lineups lineup_study live_prices live_teams
 merge_understat_xg model_panel player_simulation player_study poly_prices predict_v4
-prematch referee_model scoreless scoreless_data scoreless_study stake_prices team_archive
+prematch referee_model research scoreless scoreless_data scoreless_study stake_prices team_archive
 team_changes utils
 """.split()
 FILES = [
     "half-time", "requirements-live.txt", "LICENSE", "README.md", MANIFEST,
-    "src/scoreless_sources.json", "src/team_sources.json",
+    "src/research.json", "src/scoreless_sources.json", "src/team_sources.json",
     "docs/licenses/MatchDashboard.txt", "docs/licenses/futboltipster.txt",
     "examples/systemd/half-time-lineups.service", "examples/systemd/half-time-lineups.timer",
     *(f"src/{name}.py" for name in MODULES),

@@ -1,4 +1,5 @@
-"""One paper unit on every Stage 3 A selection. The agent may only remove bets."""
+"""One paper unit on every Stage 3 A selection. The agent may only remove bets.
+A separate panel keeps every model forecast for every single offer, for later scoring."""
 
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -108,6 +109,40 @@ def record(game, now):
     return read(path)
 
 
+PANEL = ("id", "fixture", "kickoff", "observed_at", "quote", "price", "break_even", "selected",
+         "restriction", "alternatives", "models")
+
+
+def observe(game, now):
+    """Keep the first model panel for every single offer, selected or not. No results enter this path."""
+    when, kick = instant(game["observed_at"]), instant(game["kickoff"])
+    if not START <= when <= now < kick or now - when > AGE:
+        raise ValueError("Expired or retrospective panel")
+    if game["id"] != checksum(game["fixture"])[:20] or set(game) & {"result", "draw", "ht", "score"}:
+        raise ValueError("Require a fixture key and no results")
+    path = ROOT / "panel" / (game["id"] + ".json")
+    if not path.exists():
+        seal(path, {key: game[key] for key in PANEL})
+    return read(path)
+
+
+def _records():
+    """One record per fixture. A Stage 3 A forecast takes the place of its panel."""
+    found = {}
+    for folder in ("forecasts", "panel"):
+        for path in sorted((ROOT / folder).glob("*.json")):
+            found.setdefault(path.stem, read(path))
+    return found
+
+
+def _entry(key):
+    for folder in ("forecasts", "panel"):
+        path = ROOT / folder / (key + ".json")
+        if path.exists():
+            return read(path)
+    raise ValueError("Unknown selection")
+
+
 def _forecast(key):
     if len(key) != 20 or any(c not in "0123456789abcdef" for c in key):
         raise ValueError("Invalid event id")
@@ -175,10 +210,9 @@ def review(submission, now):
 
 def due(now):
     pending = []
-    for path in sorted((ROOT / "forecasts").glob("*.json")):
-        game = read(path)
+    for key, game in sorted(_records().items()):
         if (instant(game["kickoff"]) + timedelta(hours=2) <= now
-                and not (ROOT / "results" / path.name).exists()):
+                and not (ROOT / "results" / (key + ".json")).exists()):
             pending.append({k: game[k] for k in ("id", "fixture", "kickoff")})
     return pending
 
@@ -198,10 +232,50 @@ def settle(results, now):
         if not isinstance(row["ht"], list) or len(row["ht"]) != 2 or not all(
                 type(v) is int and v >= 0 for v in row["ht"]):
             raise ValueError("Require both half-time goals")
-        pending[key] = {**row, "forecast": checksum(_forecast(key)), "recorded_at": now.isoformat()}
+        pending[key] = {**row, "forecast": checksum(_entry(key)), "recorded_at": now.isoformat()}
     for key, result in pending.items():
         seal(ROOT / "results" / (key + ".json"), result)
     return {"recorded": len(pending)}
+
+
+def model_scores():
+    """Score each forecast and the research blend on every settled game. Paper units: one unit
+    on each game where that forecast clears break-even at the recorded price."""
+    from src import research
+
+    weights = research.settings()["weights"]
+    totals = {}
+    games = 0
+    for key, game in sorted(_records().items()):
+        result = ROOT / "results" / (key + ".json")
+        if not result.exists():
+            continue
+        score = read(result)
+        allowed = {checksum(read(ROOT / folder / result.name)) for folder in ("forecasts", "panel")
+                   if (ROOT / folder / result.name).exists()}
+        if score["forecast"] not in allowed:
+            raise ValueError("Score does not match the recorded forecast")
+        draw = score["ht"][0] == score["ht"][1]
+        values = research.estimates(game)
+        mixed = research.blend(values, weights)
+        if mixed is not None:
+            values["blend"] = mixed
+        games += 1
+        for name, p in values.items():
+            t = totals.setdefault(name, {"games": 0, "error": 0., "forecast": 0., "draws": 0,
+                                         "bets": 0, "units": 0.})
+            t["games"] += 1
+            t["error"] += (p - draw) ** 2
+            t["forecast"] += p
+            t["draws"] += draw
+            if p * game["price"] > 1:
+                t["bets"] += 1
+                t["units"] += game["price"] - 1 if draw else -1.
+    scores = {name: {"games": t["games"], "brier": t["error"] / t["games"],
+                     "mean_forecast": t["forecast"] / t["games"], "draw_rate": t["draws"] / t["games"],
+                     "paper_bets": t["bets"], "paper_units": t["units"]}
+              for name, t in sorted(totals.items())}
+    return {"settled_games": games, "models": scores}
 
 
 def report():
@@ -235,4 +309,5 @@ def report():
     elif len(reviewers) > 1:
         stats["verdict"] = "Mixed reviewers. Descriptive results only."
     return {"selected": total, "outstanding": total-len(rows), "default_keep": default,
-            "reviewers": dict(reviewers), **stats, "recommendation": "NO BET"}
+            "reviewers": dict(reviewers), **stats, "model_scores": model_scores(),
+            "recommendation": "NO BET"}
