@@ -1,183 +1,91 @@
 # Half-time draw predictor
 
-Estimate the probability that a soccer match will be level at half-time. The predictor compares an estimate from full-time odds with an estimate from team statistics.
+If you have decided to bet on a half-time draw today, this tool helps you choose the game.
+It runs every model on every priced single, blends the forecasts and gives two picks:
+the best expected return at the quoted price, and the highest chance of a level half-time score.
+An agent then checks team news and lineups and gives its own probability for each pick.
 
-The [evaluation](docs/EVALUATION.md) compares each forecast with the calibrated market on 29,074 matches.
-The [replay report](docs/STAGE3.md) settles hypothetical bets at recorded Pinnacle half-time prices on 723 fixtures.
+## What to expect
 
-## Install the full forecasting system
+The tool cannot make a half-time draw bet profitable. It can only help you choose a less bad price.
+
+- From 2022 to 2026, 40.7% of 28,931 matches in the test data were level at half-time.
+- Bookmakers include a margin. On most days, every margin-free estimate is below the break-even probability at the quoted price.
+  So the best pick usually has a small negative expected return.
+- In the [evaluation](docs/EVALUATION.md) on 29,074 matches, no model beat the calibrated half-time bookmaker price.
+- A blind pilot on 889 later fixtures selected 71 bets. They lost 9.93 units. The agent kept 25 of them, which lost 12.68 units.
+- On 17 December 2026, the blended estimates of the five best games were one to three points below break-even.
+
+Treat the result as the least bad choice for that day, not as a tip. Bet only an amount that you can lose.
+
+## Install
 
 Use Python 3.12 with pip, virtual environments and an IANA time zone database.
-Run this command from the project folder on a new machine.
+Run this command from the project folder.
 
 ```sh
 python3.12 install.py
 ```
 
-If you received the standalone installer, run `python3.12 half-time.pyz` instead.
-On Windows, use `py -3.12` in place of `python3.12`.
-Install only a copy from a trusted source. The saved models include Python pickle files.
+On Windows, use `py -3.12` in place of `python3.12`. Install only a copy from a trusted source. The saved models include Python pickle files.
+The installer creates a private Python environment, checks the model files against their recorded hashes and runs the offline demo.
+It places the command in `~/.local/bin`, the runtime in `~/.local/share/half-time-check`
+and the skill in `~/.agents/skills` and `~/.claude/skills`. Use `--skills-dir PATH` for other folders and `--home PATH` for a separate installation.
+The installer refuses to replace an existing installation.
+To make a standalone copy, run `python3.12 install.py --build half-time.pyz`. The recipient runs `python3.12 half-time.pyz`.
 
-The installer creates a private Python environment, installs the runtime dependencies and checks the model files against their recorded hashes.
-It runs the full offline demo before it installs the command and skills.
-It prints the absolute command path. Use that path if your shell cannot find `half-time`.
+## Use it
 
-```sh
-half-time --demo
-half-time --today
-half-time --lineups --zone Europe/London
-```
-
-The demo uses the saved models with synthetic odds, availability, lineups and player statistics.
-It fixes the match history to the bundled version. It cannot create a pick or a trial entry.
-The live commands require access to free public feeds. No account or AI key is necessary for the Python program.
-The installer does not start a timer or an AI agent.
-
-The full installation includes these forecasts.
-
-- Stage 3 A, B, C and D use their original frozen settings. Model A screens all eligible singles.
-- V4 A and B use the saved estimators and prior match history. V4 remains diagnostic.
-- The panel also supports the calibrated market, venue Poisson and first-half Dixon–Coles estimates.
-- Injury, lineup and joint estimates require verified inputs. The player simulation uses prior player statistics.
-  See [the single-match instructions](.agents/skills/half-time-check/single.md).
-
-The command runs only the models that support the given competition and inputs. Check `models.notes` for exclusions.
-The scoreless study targets 0–0 only. Its research code stays separate from the live draw forecasts.
-The installer omits private bets, local trials and experiment directories. Use the source checkout for historical experiments.
-
-### Connect an agent
-
-The installer places the command in `~/.local/bin` and the runtime in `~/.local/share/half-time-check`.
-It copies the skill to `~/.agents/skills` and `~/.claude/skills`.
 Use `/half-time-check` in [Claude Code](https://code.claude.com/docs/en/skills) or `/skill:half-time-check` in [Pi](https://pi.dev/docs/skills).
-Other agents can read [SKILL.md](.agents/skills/half-time-check/SKILL.md) and call the same JSON command.
-Use `--skills-dir PATH` to replace the default skill folders. Repeat that option for multiple clients.
-
-The installer refuses to replace an existing command, runtime or skill. Use `--home PATH` for a separate installation.
-Set `HALF_TIME_HOME` to a private, writable directory to isolate user records.
-It defaults to `data/processed` in the runtime. Use the same location for the scan and review.
-
-To distribute a standalone copy, run `python3.12 install.py --build half-time.pyz` in the checkout.
-The archive contains the approved runtime files. The recipient needs an internet connection for Python dependencies.
-
-## Check lineups before kickoff
-
-Ask your agent to check lineups, or run `half-time --lineups` once.
-The command checks today's upcoming singles in the next hour. The default zone is America/Chicago.
-The early window covers more than 30 and up to 60 minutes before kickoff. The late window covers the last 30 minutes.
-Only a positive Stage 3 A estimate at the current price can request review.
-
-- `requests` contains eligible offers, forecasts and any earlier price from the daily trial.
-  For mapped leagues, the tool checks ESPN for the same teams, competition, kickoff and pre-match status.
-  ESPN can omit starters. Its retrieval time cannot establish when the teams published their lineups.
-- The agent checks the official team sheet and submits its [decision](.agents/skills/half-time-check/lineups.md) to `half-time --lineup-review`.
-  Python validates the fields, times and names. The reviewer must verify the source content.
-  A keep needs a dated source, both starting elevens, a reason and the strongest contrary evidence.
-- The command retrieves prices again. Only an unchanged offer after review can enter `picks`.
-  Pass after `expires_at`, on a price change or at kickoff. No review means NO BET.
-  Each window has its own record under `lineups/`. No lineup check writes to the paper trial or training data.
-
-### Optional schedule
-
-Run `half-time --lineups` twice an hour with any scheduler. Save stdout as JSON.
-This command makes no AI calls. It retrieves prices and lineup leads. It cannot place a wager.
-For example, on Linux with a user systemd session, install the [example units](examples/systemd).
-Check the command path and time zone in the service first.
+Other agents can read [SKILL.md](.agents/skills/half-time-check/SKILL.md) and call the same command.
+The command needs no account and no AI key.
 
 ```sh
-mkdir -p "$HOME/.config/systemd/user"
-cp examples/systemd/half-time-lineups.* "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user enable --now half-time-lineups.timer
-systemctl --user start half-time-lineups.service
-cat "$HOME/.local/state/half-time-check/latest.json"
+half-time                          # today's games, America/Chicago date
+half-time --today --zone Europe/London
+half-time --lineups                # only games in the next 75 minutes
+half-time --demo                   # offline example with synthetic prices
 ```
 
-The timer runs at minutes 05 and 35 while the user service manager runs.
-To stop it, run `systemctl --user disable --now half-time-lineups.timer`.
-Always run a fresh check before you use a recommendation. The saved file can expire.
+The command prints JSON:
 
-For unattended review, pass `--reviewer /absolute/path/to/program` to `--lineups`.
-Use a trusted executable. It runs as your user and can consume your provider quota.
-It receives one JSON object with a `requests` array on stdin. Return one [lineup review](.agents/skills/half-time-check/lineups.md) on stdout for the entire batch.
-Use stderr for logs. The command allows 120 seconds and one automatic attempt per fixture, kickoff and window.
-An error leaves the request available for manual review. The default schedule has no reviewer.
+- `best_value` and `most_likely`: the first three singles by expected return and by probability.
+- `games`: every scored single, with each model's probability and expected return in `models`.
+- `restricted`: offers that need multiple selections. `exchanges`: exchange asks before fees. Neither can be a pick.
+- `skipped` and `errors`: games and feeds that failed.
 
-## Today's half-time draws
+The agent researches the games in both lists, then gives each pick with its own probability, the model blend,
+the break-even probability and the expected return per unit. It never places a bet and keeps no record of bets.
 
-Ask an agent in this repository to use `$half-time-check` for today's games.
-Any agent with local shell access can follow [the skill](.agents/skills/half-time-check/SKILL.md).
-The agent supplies the football analysis. The command needs no AI key.
-Use the existing Python environment from the project root.
+## How it works
 
-```sh
-./half-time
-./half-time --report
-```
+1. Prices. The tool reads free public pages from [sgodds](https://sgodds.com/football/current-odds) (Singapore Pools),
+   [Nesine](https://www.nesine.com/iddaa) and [Stake Argentina](https://pba.stake.bet.ar/sports/soccer).
+   It keeps one single per fixture at the highest half-time draw price, and lists the other books in `alternatives`.
+   [Kalshi](https://docs.kalshi.com/api-reference/market/get-markets) and
+   [Polymarket](https://docs.polymarket.com/api-reference/sports/get-valid-sports-market-types) asks appear for context only.
+   A price older than 15 minutes is skipped. Retrieval time cannot prove that a bookmaker will accept a price.
+2. Models. Each single gets every forecast that its inputs support:
+   - `market` and `market:<book>`: the half-time prices of each bookmaker with the margin removed.
+   - Stage 3 A: a frozen logistic regression on the full-time draw price of the same book.
+   - For the Premier League, Bundesliga, Ligue 1, Serie A and La Liga: Stage 3 B, C and D, V4 A and B, venue Poisson
+     and first-half Dixon–Coles from team history. Premier League games also get injury flags from FPL.
+   - `models.notes` says which models did not run and why.
+3. Blend. The probability is the weighted mean of all forecasts. All weights are equal by default.
+   Pass `--research FILE` or set `HALF_TIME_RESEARCH` to use other weights from a file in the format of
+   [src/research.json](src/research.json). A weight of 0 removes a model. `other_markets` sets the weight of every `market:<book>` row.
+4. Picks. Expected return = probability × price − 1. Break-even = 1 / price.
+5. Agent. The skill checks news and lineups and can move the blend by no more than 3 points for specific, dated facts.
 
-The first command retrieves upcoming fixtures for the current Chicago date and returns JSON.
-Use `./half-time --today --zone Europe/London` for a different time zone.
-The bookmaker feeds are [sgodds](https://sgodds.com/football/current-odds) for Singapore Pools,
-[Nesine](https://www.nesine.com/iddaa) and [Stake Argentina](https://pba.stake.bet.ar/sports/soccer).
-The tool uses the public competition pages for selected Stake leagues. A page can omit fixtures.
-The board keeps one single per known fixture. It selects the highest half-time draw price and uses
-that bookmaker's full-time prices for Stage 3 A. The book name breaks ties.
-The `alternatives` field lists the other quotes. Name matches use an explicit list of aliases.
-Unknown translations can still split a match. Check the teams and kickoff before a paper review.
-The `exchanges` field lists [Kalshi](https://docs.kalshi.com/api-reference/market/get-markets)
-and [Polymarket](https://docs.polymarket.com/api-reference/sports/get-valid-sports-market-types)
-separately. Their gross YES asks exclude fees. Polymarket uses separate requests for the two markets.
-Exchange quotes cannot enter the paper trial. Counts per source can include the same fixture.
-The sources cover a subset of games. Retrieval time cannot prove when a price changed or whether a bookmaker will accept it.
-The tool excludes missing quotes, ambiguous fixtures and offers that require multiple selections from the single-bet trial.
-
-The tool ranks singles by Stage 3 A probability times the half-time draw price minus one.
-It records the first positive estimate per fixture in a local paper ledger.
-Only the agent can reject a selection. It cannot add a bet or change its price.
-The skill gives the JSON formats for `--review`, `--pending` and `--settle`.
-The skill leads with each half-time draw pick, the price, kickoff and reason.
-The daily scan and `--review` return `picks` and `passes`. The review response covers only the submitted decisions.
-The daily skill returns `BET` for a real-money recommendation or `NO BET` if no match qualifies.
-Stage 3 A must clear the break-even probability for an eligible single. The agent must explicitly keep it and explain why.
-The skill checks the offer again after a new keep. A new bookmaker, price or kickoff removes the current pick.
-The review window ends after 15 minutes or at kickoff, whichever comes first. Earlier paper reviews cannot trigger a real-money recommendation.
-The skill cannot place a bet. No test has established a profit. If the quoted single is unavailable, pass.
-
-The `research` field ranks every single for research by a weighted blend of all available forecasts.
-Each row gives every model's probability and edge at the quoted price, and other bookmakers' half-time prices
-without their margin. The default in `src/research.json` gives each forecast the same weight, ranks by the
-blend's gross edge and marks the first five games. Pass `--research FILE` or set `HALF_TIME_RESEARCH` to use
-other weights, `rank_by` (`blend_edge`, `best_edge` or `spread`) or `top`. The ranking never selects a bet.
-The daily scan also keeps the first model panel of every single in `daily_trial/panel/`. `--pending` lists
-these games for a score check, and `--report` scores each model and the blend in `model_scores`.
-
-The trial still measures hypothetical returns. It counts a missed review as a keep only for the paper comparison.
-The second command compares the paper records. It never trains a model.
-
-The tool keeps forecasts, reviews and final results in separate folders under `data/processed/daily_trial/`.
-Preserve this local folder between sessions. A fresh checkout does not contain past reviews.
-Each installation has its own paper ledger. Do not combine records from separate machines.
-The records use exclusive creation and checksums. They cannot authenticate a source or prevent a person from rewriting local files.
-The report measures gross hypothetical units and a separate 2% reduction in net winnings. It does not estimate execution costs.
-
-The daily panel uses eligible Stage 3 and V4 forecasts and Premier League availability reports.
-The agent checks additional team news. A single-match check can also receive confirmed starters.
-The 0–0 forecasts have a different target. The player simulation lacks verified live player identifiers.
-The daily panel excludes both. Only Stage 3 A determines the baseline selections.
-
-Two additional diagnostics estimate draws at half-time. Both use local data and code.
-
-- [MatchDashboard](https://github.com/BakerT055/BakerT-MatchDashboard/tree/6e7b4bf7f7da01844f7c61879e77a2e183779b68) supplies the method for home and away goal rates and first-half shares. We sum all tied Poisson scores.
-- [futboltipster](https://github.com/Pa004/futboltipster/tree/2cc003b240ef641efe46fb63831758265b62922c) fits Dixon–Coles to first-half goals. We use its decay and target with the local solver.
-
-See [license notices](docs/licenses/). These are adaptations. We imported no external model weights.
-The daily versions use historical records before the original test cutoff in April 2022. They can miss current form and promoted teams.
-The separate [blind pilot](docs/EVALUATION.md#blind-review-of-stage-3-a) uses its own earlier seasons and untouched leagues.
+Two diagnostics adapt public methods with local data: [MatchDashboard](https://github.com/BakerT055/BakerT-MatchDashboard/tree/6e7b4bf7f7da01844f7c61879e77a2e183779b68)
+(home and away Poisson rates with first-half shares) and [futboltipster](https://github.com/Pa004/futboltipster/tree/2cc003b240ef641efe46fb63831758265b62922c)
+(Dixon–Coles on first-half goals). See the [license notices](docs/licenses/). No external model weights are imported.
+Their history ends in April 2022, so they can miss current form and promoted teams.
 
 ## One pre-match check
 
-For a bet on one of today's fixtures, ask [half-time-check](.agents/skills/half-time-check/SKILL.md) for the daily decision on that match.
-The standalone diagnostic command returns JSON. Its weighted forecast lost accuracy against direct half-time prices and cannot trigger a bet.
+To choose among today's games, use [half-time-check](.agents/skills/half-time-check/SKILL.md).
+The standalone diagnostic command below returns JSON for one match.
 
 Run these examples from the project root. Only the first command is offline. Event availability changes.
 
@@ -196,6 +104,10 @@ Kalshi supplies public exchange asks before fees. The observation time is the re
 The main forecast removes the margin from direct half-time prices. A single quote has no change estimate. For E0, D1, F1, I1 and SP1, a correctly named fixture and full-time odds enable the local Stage 3 and V4 models. The optional models require the saved files. The historical blend uses the frozen Stage 3 forecasts and market controls. V4 and team news have zero decision weight. The scoreless experiments predict a different target.
 
 Replay accepts no current feed. It uses the direct market and optional frozen Stage 3 A calculation. Stage 3 A used training dates through 2018-08-18 and validation dates through 2022-04-29. The tool excludes earlier quotes through the validation end date.
+
+## Research code
+
+The sections below describe the research behind the models. You do not need them to choose a bet.
 
 ## Lineup experiment
 
@@ -331,16 +243,6 @@ Set `ODDS_API_KEY` in your environment to use [The Odds API](https://the-odds-ap
 ```bash
 python src/odds_api.py odds soccer_epl
 python src/scan_v4.py --json
-```
-
-## Record results
-
-The tracker stores records in `data/bets.json`. Use actual half-time draw odds for these records. Use the ID that the add command returns in place of `ID`.
-
-```bash
-python src/tracker.py add --home "Everton" --away "Man United" --league E0 --odds 2.40 --stake 5
-python src/tracker.py result --id ID --outcome win
-python src/tracker.py stats
 ```
 
 ## Maintain the local data

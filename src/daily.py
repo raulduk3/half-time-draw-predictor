@@ -1,10 +1,16 @@
-"""Daily pre-match board. Only positive Stage 3 A singles enter the prospective comparison."""
+"""Today's half-time draw board: every single, every forecast, and the two best picks."""
 
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+import json
 from zoneinfo import ZoneInfo
 
-from src import agent_trial as trial, daily_prices, live_teams, model_panel, prematch, research
+from src import daily_prices, live_teams, model_panel, prematch, research
+
+
+def fixture_id(name):
+    return sha256(json.dumps(name).encode()).hexdigest()[:20]
 
 
 def premier_news(games):
@@ -27,41 +33,30 @@ def premier_news(games):
 
 
 def card(game, news, now):
-    restriction = game.get("restriction")
+    """One offer with every available forecast. Stage 3 A uses the same book's full-time prices."""
     raw = {k: game[k] for k in ("fixture", "kickoff", "quotes")}
     if news:
         raw = live_teams.attach(raw, news)
     result = prematch.assess(raw, now)
     quote = result["quotes"][-1]
-    panel = model_panel.diagnostic(result, availability=news["availability"] if news else None,
-                                   history_end=trial.START)
-    name = game["fixture"]
-    values = trial.baseline(quote["ht_1x2"], quote["ft_1x2"])
-    if restriction:
-        values["selected"] = False
-    return {"id": trial.checksum(name)[:20], "fixture": name, "kickoff": result["kickoff"],
-            "observed_at": quote["observed_at"], "quote": quote, **values, "models": panel,
-            "alternatives": game.get("alternatives", []),
-            "facts": result["context"], "restriction": restriction,
-            "recommendation": "NO BET"}
+    panel = model_panel.diagnostic(result, availability=news["availability"] if news else None)
+    price = quote["ht_1x2"][1]
+    return {"id": fixture_id(game["fixture"]), "fixture": game["fixture"], "kickoff": result["kickoff"],
+            "observed_at": quote["observed_at"], "quote": quote, "price": price, "break_even": 1 / price,
+            "models": panel, "alternatives": game.get("alternatives", []),
+            "facts": result["context"], "restriction": game.get("restriction")}
 
 
-def same_offer(saved, item):
-    return (prematch.instant(saved["kickoff"]) == prematch.instant(item["kickoff"])
-            and all(saved["quote"][k] == item["quote"][k] for k in ("book", "ft_1x2", "ht_1x2")))
+LINEUP_WINDOW = timedelta(minutes=75)
 
 
-def board(timezone, *, lineup_window=None):
+def board(timezone, window=None):
+    """Score today's singles. With a window, keep only games that start within it, for a lineup check."""
     zone = ZoneInfo(timezone)
     config = research.settings()
     raw, errors = daily_prices.fetch(zone)
     now = datetime.now(UTC)
     games, skipped = daily_prices.today(raw, now, zone)
-    if lineup_window is not None:
-        end = now + lineup_window
-        games = [g for g in games if prematch.instant(g["kickoff"]) <= end]
-        near = {g["fixture"] for g in raw if prematch.instant(g["kickoff"]) <= end}
-        skipped = [s for s in skipped if s["fixture"] in near]
     try:
         news = premier_news(games)
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -81,72 +76,29 @@ def board(timezone, *, lineup_window=None):
         else:
             offers.append(item)
     now = datetime.now(UTC)
-    ranked, review, kept, reviewed = [], [], [], []
-    for item in trial.rank(offers):
-        if not daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone):
-            continue
-        if now - prematch.instant(item["observed_at"]) > trial.AGE:
-            skipped.append({"fixture": item["fixture"], "reason": "Expired price"})
-            continue
-        if lineup_window is None:
-            trial.observe(item, now)
-        if item["selected"] and lineup_window is None:
-            saved = trial.record(item, now)
-            key = item["id"]
-            path = trial.ROOT / "reviews" / (key + ".json")
-            decision = None
-            if path.exists():
-                decision = trial.read(path)
-                if decision["forecast"] != trial.checksum(saved):
-                    raise ValueError("Review does not match the original quote")
-                if decision["action"] == "keep":
-                    kept.append({**saved, "reason": decision["reason"]})
-            if decision and decision["action"] == "reject":
-                item.update(review="reject", reason=decision["reason"])
-                reviewed.append(dict(saved, recommendation="NO BET", reason=item["reason"]))
-            elif not same_offer(saved, item):
-                item.update(review="changed", reason="The current offer or kickoff differs from the original one.")
-                reviewed.append(item)
-            elif decision:
-                # Older reviews only authorized a paper selection.
-                if decision["action"] == "keep" and decision.get("recommendation") == "BET":
-                    item.update(review="keep", recommendation="BET", reason=decision["reason"])
-                else:
-                    item.update(review="paper only", reason="The earlier review covered a paper bet only.")
-                reviewed.append(item)
-            elif now - prematch.instant(saved["observed_at"]) > trial.AGE:
-                item.update(review="expired", reason="The original review window expired.")
-                reviewed.append(item)
-            else:
-                review.append(saved)
-        ranked.append(item)
-    def current(items):
-        return [item for item in items
-                if daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone)
-                and now - prematch.instant(item["observed_at"]) <= trial.AGE]
 
-    restricted, exchanges = current(restricted), current(exchanges)
-    for item in restricted if lineup_window is None else []:
-        trial.observe(item, now)
-    counts = Counter(q["book"] for item in ranked + restricted + exchanges
+    def current(items):
+        kept = []
+        for item in items:
+            kickoff = prematch.instant(item["kickoff"])
+            if not daily_prices.upcoming(kickoff, now, zone) or (window and kickoff - now > window):
+                continue
+            if now - prematch.instant(item["observed_at"]) > daily_prices.AGE:
+                skipped.append({"fixture": item["fixture"], "reason": "Expired price"})
+                continue
+            kept.append(item)
+        return kept
+
+    offers, restricted, exchanges = current(offers), current(restricted), current(exchanges)
+    rows = research.score_all(offers, config)
+    counts = Counter(q["book"] for item in offers + restricted + exchanges
                      for q in [item["quote"], *(alt["quote"] for alt in item["alternatives"])])
     return {"date": str(now.astimezone(zone).date()), "zone": timezone, "as_of": now.isoformat(),
+            "window_minutes": window and int(window.total_seconds() // 60),
             "sources": daily_prices.SOURCES, "price_pairs_by_source": counts, "errors": errors,
-            **trial.shortlist(reviewed), "paper_review": trial.rank(review),
-            "previously_kept_at_original_price": trial.rank(kept),
-            "research": research.rank(ranked, config), "research_settings": config,
-            "ranked": ranked, "restricted": restricted, "exchanges": exchanges, "skipped": skipped}
+            **research.picks(rows, config["top"]), "games": rows, "settings": config,
+            "restricted": restricted, "exchanges": exchanges, "skipped": skipped}
 
 
 def run(args):
-    import json
-    import sys
-    if args.today:
-        return board(args.zone)
-    if args.pending:
-        return trial.due(datetime.now(UTC))
-    if args.report:
-        return trial.report()
-    submission = json.load(sys.stdin)
-    operation = trial.review if args.review else trial.settle
-    return operation(submission, datetime.now(UTC))
+    return board(args.zone, LINEUP_WINDOW if args.lineups else None)

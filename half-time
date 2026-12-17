@@ -14,13 +14,11 @@ if not python.is_file():
 args = sys.argv[1:] or ["--today"]
 if args[0] == "--single":
     args.pop(0)
-for option in ("--reviewer", "--research"):
-    if option in args and args.index(option) + 1 < len(args):
-        index = args.index(option) + 1
-        args[index] = str(Path(args[index]).expanduser().absolute())
-for variable in ("HALF_TIME_HOME", "HALF_TIME_RESEARCH"):
-    if os.environ.get(variable):
-        os.environ[variable] = str(Path(os.environ[variable]).expanduser().absolute())
+if "--research" in args and args.index("--research") + 1 < len(args):
+    index = args.index("--research") + 1
+    args[index] = str(Path(args[index]).expanduser().absolute())
+if os.environ.get("HALF_TIME_RESEARCH"):
+    os.environ["HALF_TIME_RESEARCH"] = str(Path(os.environ["HALF_TIME_RESEARCH"]).expanduser().absolute())
 if sys.platform == "darwin":
     omp = venv / "lib/python3.12/site-packages/sklearn/.dylibs"
     if (omp / "libomp.dylib").is_file():

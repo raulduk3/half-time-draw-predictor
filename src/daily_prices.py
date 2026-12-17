@@ -2,15 +2,17 @@
 
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html import unescape
 import re
 from zoneinfo import ZoneInfo
 
 import requests
 
-from src import agent_trial, live_prices, poly_prices, stake_prices
+from src import live_prices, poly_prices, stake_prices
 from src.prematch import draw_probability, instant
+
+AGE = timedelta(minutes=15)
 
 SG = "https://sgodds.com/football/current-odds"
 NESINE = "https://cdnbulten.nesine.com/api/bulten/getprebultenfull"
@@ -227,7 +229,7 @@ def today(games, now, zone):
             if quote["fixture"] != name or not quote["book"]:
                 raise ValueError("Unverified quote")
             observed = instant(quote["observed_at"])
-            if observed > now or now - observed > agent_trial.AGE:
+            if observed > now or now - observed > AGE:
                 raise ValueError("Expired or future price")
             draw_probability(quote["ht_1x2"])
             draw_probability(quote["ft_1x2"])

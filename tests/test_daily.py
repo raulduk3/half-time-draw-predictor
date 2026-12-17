@@ -30,53 +30,6 @@ class DailyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     FirstHalf(bad, cutoff)
 
-    def test_daily_ranking(self):
-        from src.agent_trial import baseline, rank
-        from src import daily
-        from math import exp
-        # Equal full-time prices give a draw logit of log(1/2).
-        p = 1 / (1 + exp(-(.3880941456180672 - .6846015684970469 * .6931471805599453)))
-        a, b = [dict(id=str(price), **baseline([3, price, 3], [3, 3, 3])) for price in (2, 3)]
-        self.assertAlmostEqual(a["stage3_a"], p)
-        self.assertAlmostEqual(b["market"], 1/3)
-        self.assertEqual(a["break_even"], .5)
-        self.assertFalse(a["selected"])
-        self.assertTrue(b["selected"])
-        self.assertEqual(rank([a, b]), [b, a])
-        with self.assertRaises(ValueError):
-            rank([a, a])
-        with self.assertRaises(ValueError):
-            baseline([3, 2, 4], [3, 1, 3])
-        snapshot = {"fixture": self.game["fixture"], "kickoff": self.game["kickoff"],
-                    "quotes": [self.game["quote"]]}
-        with patch.object(daily.daily_prices, "fetch", return_value=([snapshot], [])), \
-                patch.object(daily, "datetime") as clock:
-            clock.now.return_value = self.now
-            board = daily.board("America/Chicago")
-            self.assertEqual(board["paper_review"], [self.game])
-            self.assertEqual(board["recommendation"], "NO BET")
-            daily.trial.review(self.review, self.now)
-            self.assertEqual(daily.board("America/Chicago")["paper_review"], [])
-            self.assertEqual(daily.trial.report()["selected"], 1)
-
-    def test_paired_agent_returns(self):
-        from src.agent_trial import comparison
-        rows = [dict(id=str(i), kickoff=f"2026-12-{17+i}T15:00:00Z", action=action,
-                     price=price, draw=win) for i, (action, price, win) in enumerate([
-                         ("keep", 2.5, True), ("reject", 2., False), ("reject", 3., True)])]
-        result = comparison(rows)
-        self.assertEqual(result["stage3_net"], 2.5)
-        self.assertEqual(result["agent_net"], 1.5)
-        self.assertEqual(result["difference"], -1)
-        self.assertAlmostEqual(result["agent_stress"], 1.47)
-        self.assertAlmostEqual(result["stage3_stress"], 2.43)
-        self.assertEqual(result["rejected_winners"], 1)
-        self.assertEqual(result["intervals_95"]["net_delta"], [-6., 3.])
-        self.assertEqual(comparison([])["settled"], 0)
-        self.assertIsNone(comparison(rows[:1])["intervals_95"]["net_delta"])
-        with self.assertRaises(ValueError):
-            comparison(rows + rows)
-
     def test_today_only(self):
         from datetime import UTC, datetime, timedelta
         from zoneinfo import ZoneInfo
@@ -111,224 +64,124 @@ class DailyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sg_prices(page, "B", "A")
 
+
     def setUp(self):
-        import tempfile
-        from pathlib import Path
         from datetime import UTC, datetime, timedelta
-        from src import agent_trial as trial
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.enterContext(patch.object(trial, "ROOT", Path(folder.name)))
-        self.now = datetime(2026, 12, 16, 19, tzinfo=UTC)
         from src.daily import card
         from src.daily_prices import snapshot
-        game = snapshot("League | X v Y | 2026-12-16", self.now + timedelta(minutes=30),
-                        "Test", "https://example.org/test", [3, 3, 3], [3, 3, 3], self.now)
+        self.now = datetime(2026, 12, 16, 19, tzinfo=UTC)
+        self.kick = self.now + timedelta(minutes=30)
+        game = snapshot("League | X v Y | 2026-12-16", self.kick, "Test", "https://example.org/test",
+                        [3, 3, 3], [3, 3, 3], self.now)
         self.game = card(game, None, self.now)
-        self.review = dict(agent="agent v1", decisions=[
-            dict(id=self.game["id"], action="reject", reason="Both team estimates fall short")])
 
-    def test_research_ranking(self):
+    def test_card(self):
+        from src.daily import fixture_id
+        from src.prematch import candidate_a
+        game = self.game
+        self.assertEqual(game["id"], fixture_id("League | X v Y | 2026-12-16"))
+        self.assertEqual(len(game["id"]), 20)
+        self.assertEqual((game["price"], game["break_even"]), (3, 1 / 3))
+        self.assertAlmostEqual(game["models"]["probabilities"]["market"], 1 / 3)
+        self.assertAlmostEqual(game["models"]["probabilities"]["A"], candidate_a([3, 3, 3]))
+        self.assertIsNone(game["restriction"])
+        self.assertFalse(set(game) & {"selected", "recommendation", "gross_edge"})
+
+    def test_scores(self):
         import json
         from pathlib import Path
         import tempfile
         from src import research
 
         config = research.settings()
-        self.assertEqual(config, {"rank_by": "blend_edge", "top": 5, "weights": {"default": 1.0}})
+        self.assertEqual(config, {"top": 3, "weights": {"default": 1.0}})
         other = {"quote": dict(self.game["quote"], book="Other", ht_1x2=[3.5, 2.2, 3.5])}
         wide = dict(self.game, id="b" * 20, alternatives=[other])
-        rows = research.rank([self.game, wide], dict(config, top=1))
-        self.assertEqual([r["id"] for r in rows], [wide["id"], self.game["id"]])
-        first, second = rows
-        self.assertEqual((first["rank"], first["research"], second["research"]), (1, True, False))
-        self.assertAlmostEqual(first["models"]["market:Other"]["p"], (1/2.2) / (1/2.2 + 2/3.5))
-        self.assertTrue(first["models"]["market"]["same_book"])
-        self.assertFalse(first["models"]["A"]["same_book"])
-        self.assertEqual(first["count"], second["count"] + 1)
-        values = {name: m["p"] for name, m in second["models"].items()}
-        self.assertAlmostEqual(second["blend"], sum(values.values()) / len(values))
-        self.assertAlmostEqual(second["blend_edge"], second["blend"] * 3 - 1)
-        self.assertEqual(second["best"], "A")
-        self.assertEqual(second["clear"], ["A"])
-        # Only Stage 3 A counts when every other weight is zero.
+        row = research.score(wide, config["weights"])
+        values = {name: m["p"] for name, m in row["models"].items()}
+        self.assertEqual(set(values), {"A", "market", "market:Other"})
+        self.assertAlmostEqual(values["market:Other"], (1/2.2) / (1/2.2 + 2/3.5))
+        self.assertAlmostEqual(row["probability"], sum(values.values()) / 3)
+        self.assertAlmostEqual(row["expected_return"], row["probability"] * 3 - 1)
+        self.assertAlmostEqual(row["spread"], max(values.values()) - min(values.values()))
+        self.assertTrue(row["models"]["market"]["same_book"])
+        self.assertFalse(row["models"]["A"]["same_book"])
+        self.assertEqual(row["clear"], ["A", "market:Other"])
         only_a = research.score(self.game, {"default": 0, "A": 2})
-        self.assertAlmostEqual(only_a["blend"], self.game["stage3_a"])
-        self.assertIsNone(research.score(self.game, {"default": 0})["blend_edge"])
-        for rule in ("spread", "best_edge"):
-            self.assertEqual(research.rank([self.game, wide], dict(config, rank_by=rule))[0]["id"], wide["id"])
-        self.assertEqual(first["best"], "A")
+        self.assertAlmostEqual(only_a["probability"], values["A"])
+        empty = research.score(self.game, {"default": 0})
+        self.assertIsNone(empty["expected_return"])
+        self.assertEqual(research.picks([empty], 3), {"best_value": [], "most_likely": []})
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "research.json"
-            for bad in [dict(config, rank_by="price"), dict(config, top=-1), dict(config, weights={"A": 1}),
-                        dict(config, weights={"default": -1}), dict(config, extra=1)]:
+            path = Path(folder) / "settings.json"
+            for bad in [dict(config, top=0), dict(config, weights={"A": 1}), dict(config, extra=1),
+                        dict(config, weights={"default": -1}), dict(config, top=1.5)]:
                 path.write_text(json.dumps(bad))
                 with self.assertRaises(ValueError):
                     research.settings(path)
-            path.write_text(json.dumps(dict(config, top=2)))
+            path.write_text(json.dumps(dict(config, top=1)))
             with patch.dict("os.environ", {"HALF_TIME_RESEARCH": str(path)}):
-                self.assertEqual(research.settings()["top"], 2)
+                self.assertEqual(research.settings()["top"], 1)
         with self.assertRaises(ValueError):
-            research.estimates(dict(self.game, models={"probabilities": {"A": 1.5}}))
+            research.estimates(dict(self.game, models={"probabilities": {"A": 1.5}, "notes": []}))
 
-    def test_model_panel(self):
+    def test_board_picks(self):
         from datetime import timedelta
-        from src import agent_trial as trial, daily, daily_prices
+        from src import daily, daily_prices
 
-        def game(club, price):
+        def game(club, ht, ft=(3, 3, 3), observed=None):
             return daily_prices.snapshot(
-                f"League | {club} v Visitors | 2026-12-16", self.now + timedelta(minutes=30),
-                "Example Book", "https://example.org/price", [3, 3, 3], [3, price, 3], self.now)
+                f"League | {club} v Visitors | 2026-12-16", self.kick, "Example Book",
+                "https://example.org/price", list(ft), list(ht), observed or self.now)
 
-        games = [game("North", 3), game("Below", 2), dict(game("Excluded", 5), restriction="Multiple selections")]
+        games = [game("Value", [3.4, 3.2, 3.4]), game("Likely", [4, 2.2, 4], ft=(3, 2.6, 3)),
+                 dict(game("Excluded", [3, 5, 3]), restriction="Multiple selections"),
+                 dict(game("Exchange", [3, 6, 3]), exchange=True, restriction="Reference only"),
+                 game("Stale", [3, 9, 3], observed=self.now - timedelta(minutes=20))]
         with patch.object(daily_prices, "fetch", return_value=(games, [])), \
                 patch.object(daily, "datetime") as clock:
             clock.now.return_value = self.now
             board = daily.board("America/Chicago")
-        self.assertEqual(len(board["research"]), 2)
-        self.assertEqual(board["research"][0]["fixture"], "League | North v Visitors | 2026-12-16")
-        self.assertEqual(board["research_settings"]["rank_by"], "blend_edge")
-        self.assertEqual(len(list((trial.ROOT / "panel").glob("*.json"))), 3)
-        self.assertEqual(len(list((trial.ROOT / "forecasts").glob("*.json"))), 1)
-        with self.assertRaises(ValueError):
-            trial.observe(dict(self.game, result=1), self.now)
-        with self.assertRaises(ValueError):
-            trial.observe(self.game, self.now + timedelta(minutes=16))
-        later = self.now + timedelta(hours=3)
-        pending = trial.due(later)
-        self.assertEqual(len(pending), 3)
-        scores = {"North": [0, 0], "Below": [1, 0], "Excluded": [2, 2]}
-        trial.settle([dict(row, status="final", source="https://example.org/result",
-                           ht=next(v for k, v in scores.items() if k in row["fixture"]))
-                      for row in pending], later)
-        self.assertEqual(trial.due(later), [])
-        result = trial.report()
-        self.assertEqual(result["selected"], 1)
-        panel = result["model_scores"]
-        self.assertEqual(panel["settled_games"], 3)
-        market = panel["models"]["market"]
-        # The excluded offer has a book under 100%, so its own market clears 5.00 once: +4 units.
-        self.assertEqual((market["games"], market["paper_bets"], market["paper_units"]), (3, 1, 4.))
-        self.assertAlmostEqual(market["draw_rate"], 2 / 3)
-        stage3 = panel["models"]["A"]
-        # Stage 3 A clears 3.00 and 5.00, and both halves end level: +2 and +4 units.
-        self.assertEqual((stage3["paper_bets"], stage3["paper_units"]), (2, 6.))
-        self.assertIn("blend", panel["models"])
-        path = next((trial.ROOT / "panel").glob("*.json"))
-        path.write_text(path.read_text().replace("Visitors", "Guests"))
-        with self.assertRaises(ValueError):
-            trial.report()
-
-    def test_agent_veto(self):
-        from datetime import timedelta
-        from src import agent_trial as trial
-        trial.record(self.game, self.now)
-        decision, = self.review["decisions"]
-        for bad in [dict(action="add"), dict(reason=" "), dict(id="b"*20), dict(price=5)]:
-            with self.assertRaises(ValueError):
-                trial.review(dict(self.review, decisions=[{**decision, **bad}]), self.now)
-        for minutes in (-1, 16, 30):
-            with self.assertRaises(ValueError):
-                trial.review(self.review, self.now + timedelta(minutes=minutes))
-        late = dict(fixture=self.game["fixture"], published_at=self.now.isoformat(),
-                    observed_at=self.game["kickoff"], source="https://example.org/news",
-                    kind="lineup", text="Unavailable")
-        with self.assertRaises(ValueError):
-            trial.review(dict(self.review, facts={decision["id"]: [late]}), self.now)
-        self.assertEqual(trial.review(self.review, self.now)["kept"], [])
-        with self.assertRaises(ValueError):
-            trial.review(self.review, self.now)
-
-    def test_sealed_agent_trial(self):
-        from datetime import timedelta
-        from src import agent_trial as trial
-        with self.assertRaises(ValueError):
-            trial.record(self.game, self.now - timedelta(days=7))
-        with self.assertRaises(ValueError):
-            trial.record(dict(self.game, observed_at="2026-01-01T00:00:00Z"), self.now)
-        trial.record(self.game, self.now)
-        with self.assertRaises(ValueError):
-            trial.record(dict(self.game, result=1), self.now)
-        self.assertEqual(trial.record(dict(self.game, price=10), self.now), self.game)
-        trial.review(self.review, self.now)
-        later = self.now + timedelta(hours=3)
-        self.assertEqual(trial.report()["settled"], 0)
-        goal = dict(trial.due(later)[0], status="final", source="https://example.org/result", ht=[1, 0])
-        for bad in [dict(ht=[1, None]), dict(fixture="another"), dict(status="live"), dict(ft=[2, 0])]:
-            with self.assertRaises(ValueError):
-                trial.settle([{**goal, **bad}], later)
-        with self.assertRaises(ValueError):
-            trial.settle([goal], self.now)
-        trial.settle([goal], later)
-        self.assertEqual(trial.report()["difference"], 1)
-        with self.assertRaises(ValueError):
-            trial.settle([goal], later)
-        path = next((trial.ROOT / "forecasts").glob("*.json"))
-        path.write_text(path.read_text().replace("X v Y", "X v Z"))
-        with self.assertRaises(ValueError):
-            trial.report()
-
-    def test_daily_picks(self):
-        from datetime import timedelta
-        from src import agent_trial as trial, daily, daily_prices
-
-        def game(club, price):
-            return daily_prices.snapshot(
-                f"League | {club} v Visitors | 2026-12-16", self.now + timedelta(minutes=30),
-                "Example Book", "https://example.org/price", [3, 3, 3], [3, price, 3], self.now)
-
-        games = [game("North", 2.5), game("West", 3), game("South", 2.7), game("Below", 2),
-                 dict(game("Excluded", 5), restriction="Multiple selections"),
-                 dict(game("Exchange", 6), exchange=True, restriction="Reference only")]
+        names = lambda rows: [r["fixture"].split(" | ")[1] for r in rows]
+        self.assertEqual(names(board["best_value"]), ["Value v Visitors", "Likely v Visitors"])
+        self.assertEqual(names(board["most_likely"]), ["Likely v Visitors", "Value v Visitors"])
+        self.assertEqual(names(board["games"]), names(board["best_value"]))
+        self.assertGreater(board["best_value"][0]["expected_return"], board["best_value"][1]["expected_return"])
+        self.assertGreater(board["most_likely"][0]["probability"], board["most_likely"][1]["probability"])
+        self.assertEqual(len(board["restricted"]), 1)
+        self.assertEqual(len(board["exchanges"]), 1)
+        self.assertNotIn("Stale v Visitors", names(board["games"]))
+        self.assertEqual(board["settings"]["top"], 3)
+        self.assertEqual(board["errors"], [])
+        self.assertFalse({"recommendation", "picks", "paper_review"} & set(board))
+        self.assertIsNone(board["window_minutes"])
         with patch.object(daily_prices, "fetch", return_value=(games, [])), \
                 patch.object(daily, "datetime") as clock:
             clock.now.return_value = self.now
-            before = daily.board("America/Chicago")
-            self.assertEqual(before["recommendation"], "NO BET")
-            self.assertEqual(before["picks"], [])
-            high, middle, low = before["paper_review"]
-            games[0] = game("North", 2.4)
-            self.assertEqual([g["id"] for g in daily.board("America/Chicago")["paper_review"]],
-                             [high["id"], middle["id"]])
-            games[0] = game("North", 2.5)
-            decisions = [
-                dict(id=low["id"], action="keep", reason="Both venue estimates clear 40%."),
-                dict(id=high["id"], action="reject", reason="The other quotes contradict this price."),
-                dict(id=middle["id"], action="keep", reason="The direct price supports a level half.")]
-            result = trial.review(dict(agent="offline", decisions=decisions), self.now)
-            after = daily.board("America/Chicago")
-            for output in (result, after):
-                self.assertEqual(output["recommendation"], "BET")
-                self.assertEqual([x["fixture"] for x in output["picks"]],
-                                 ["League | South v Visitors | 2026-12-16", "League | North v Visitors | 2026-12-16"])
-                pick = output["picks"][1]
-                self.assertEqual(pick["recommendation"], "BET")
-                self.assertEqual(pick["bet"], "Half-time draw")
-                self.assertEqual(pick["kickoff"], "2026-12-16T19:30:00+00:00")
-                self.assertEqual((pick["book"], pick["price"], pick["break_even"]), ("Example Book", 2.5, .4))
-                self.assertEqual(pick["reason"], "Both venue estimates clear 40%.")
-                self.assertEqual(pick["source"], "https://example.org/price")
-                self.assertGreater(pick["stage3_a"], pick["break_even"])
-                rejected, = output["passes"]
-                self.assertEqual(rejected["recommendation"], "NO BET")
-                self.assertEqual(rejected["fixture"], "League | West v Visitors | 2026-12-16")
-                self.assertEqual(rejected["reason"], "The other quotes contradict this price.")
-            self.assertEqual([g["recommendation"] for g in after["ranked"]],
-                             ["NO BET", "BET", "BET", "NO BET"])
+            soon = daily.board("America/Chicago", timedelta(minutes=10))
+        self.assertEqual((soon["games"], soon["best_value"], soon["window_minutes"]), ([], [], 10))
 
-            # Old paper reviews had no real-money decision. Do not upgrade them on a later scan.
-            path = trial.ROOT / "reviews" / (middle["id"] + ".json")
-            old = trial.read(path)
-            old.pop("recommendation")
-            path.unlink()
-            trial.seal(path, old)
-            self.assertEqual([g["id"] for g in daily.board("America/Chicago")["picks"]], [low["id"]])
+    def test_portable_command(self):
+        import os
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        from src import daily, daily_prices
 
-            # One price still clears the threshold but differs from the reviewed price.
-            games[0], games[2] = game("North", 2.4), game("South", 1.8)
-            changed = daily.board("America/Chicago")
-            self.assertEqual(changed["picks"], [])
-            self.assertEqual(changed["recommendation"], "NO BET")
-            self.assertEqual(trial.report()["selected"], 3)
-            clock.now.return_value = self.now + timedelta(minutes=30)
-            self.assertEqual(daily.board("America/Chicago")["picks"], [])
+        project = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "different checkout"
+            shutil.copytree(project / "src", folder / "src", ignore=shutil.ignore_patterns("__pycache__"))
+            command = shutil.copy(project / "half-time", folder)
+            env = dict(os.environ, PYTHONPATH="")
+            result = subprocess.run([sys.executable, command, "--help"], cwd=root, env=env,
+                                    check=True, capture_output=True, text=True)
+            self.assertIn("best half-time draw bets", result.stdout)
+            self.assertFalse((folder / "data").exists())
+        with patch.dict(sys.modules, {"pandas": None, "src.half_models": None}):
+            game = daily_prices.snapshot("D1 | North v South | 2026-12-17", self.kick,
+                                         "Test", "https://example.org/offer", [3]*3, [3]*3, self.now)
+            panel = daily.card(game, None, self.now)["models"]
+            self.assertEqual(set(panel["probabilities"]), {"market", "A"})
