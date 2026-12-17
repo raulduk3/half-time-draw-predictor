@@ -1,6 +1,5 @@
 {
-  "rank_by": "blend_edge",
-  "top": 5,
+  "top": 3,
   "weights": {
     "default": 1.0
   }

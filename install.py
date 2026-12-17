@@ -15,8 +15,8 @@ import zipfile
 SKILL = ".agents/skills/half-time-check"
 MANIFEST = "src/frozen/manifest.json"
 MODULES = """
-__init__ agent_trial backtest candidates daily daily_prices dixon_coles elo evaluate experiments
-full_panel half_models history lineup_feed lineups lineup_study live_prices live_teams
+__init__ backtest candidates daily daily_prices dixon_coles elo evaluate experiments
+full_panel half_models history lineup_study live_prices live_teams
 merge_understat_xg model_panel player_simulation player_study poly_prices predict_v4
 prematch referee_model research scoreless scoreless_data scoreless_study stake_prices team_archive
 team_changes utils
@@ -25,10 +25,9 @@ FILES = [
     "half-time", "requirements-live.txt", "LICENSE", "README.md", MANIFEST,
     "src/research.json", "src/scoreless_sources.json", "src/team_sources.json",
     "docs/licenses/MatchDashboard.txt", "docs/licenses/futboltipster.txt",
-    "examples/systemd/half-time-lineups.service", "examples/systemd/half-time-lineups.timer",
     *(f"src/{name}.py" for name in MODULES),
-    *(f"{SKILL}/{name}" for name in ("SKILL.md", "single.md", "review.md", "lineups.md",
-                                     "example.json", "agents/openai.yaml")),
+    *(f"{SKILL}/{name}" for name in ("SKILL.md", "single.md", "example.json",
+                                     "agents/openai.yaml")),
 ]
 
 

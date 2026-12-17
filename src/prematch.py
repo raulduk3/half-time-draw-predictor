@@ -123,28 +123,20 @@ def assess(snapshot, cutoff):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check one match, rank today's games or review the paper trial.")
+    parser = argparse.ArgumentParser(description="Find today's best half-time draw bets or check one match.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", metavar="ISO_TIME", help="Use a historical decision time")
     mode.add_argument("--series", help="List public first-half events, e.g. KXUECL1H")
     mode.add_argument("--kalshi", metavar="TICKER", help="Get public exchange asks")
     mode.add_argument("--fpl", type=int, metavar="ID", help="Get Premier League team news")
     mode.add_argument("--demo", action="store_true", help="Verify the full panel on a synthetic match offline")
-    mode.add_argument("--today", action="store_true", help="Rank today's upcoming fixtures for paper review")
-    mode.add_argument("--lineups", action="store_true", help="Check singles in the hour before kickoff")
-    mode.add_argument("--lineup-review", action="store_true", help="Check lineup decisions from JSON and refresh prices")
-    parser.add_argument("--reviewer", metavar="PROGRAM", help="Optional executable for one JSON batch per window")
-    mode.add_argument("--review", action="store_true", help="Record agent decisions from JSON before kickoff")
-    mode.add_argument("--pending", action="store_true", help="List completed fixtures due for a score check")
-    mode.add_argument("--settle", action="store_true", help="Attach final half-time scores from JSON")
-    mode.add_argument("--report", action="store_true", help="Compare Stage 3 A with the agent's paper decisions")
+    mode.add_argument("--today", action="store_true", help="Score today's singles and choose the two best bets")
+    mode.add_argument("--lineups", action="store_true", help="As --today, for games in the next 75 minutes")
     parser.add_argument("--zone", default="America/Chicago", help="Local time zone for --today")
     parser.add_argument("--with-quotes", action="store_true", help="Pair --fpl with JSON on stdin")
     parser.add_argument("--research", metavar="FILE",
-                        help="JSON with research weights, rank_by and top (default src/research.json)")
+                        help="JSON with forecast weights and top (default src/research.json)")
     args = parser.parse_args()
-    if args.reviewer and not args.lineups:
-        parser.error("--reviewer requires --lineups")
     if args.with_quotes and args.fpl is None:
         parser.error("--with-quotes requires --fpl")
     if args.research:
@@ -155,13 +147,7 @@ def main():
             from src.full_panel import demo
             print(json.dumps(demo(), allow_nan=False))
             return 0
-        if args.lineups or args.lineup_review:
-            from src import lineups
-            result = (lineups.review(json.load(sys.stdin), args.zone) if args.lineup_review
-                      else lineups.scan(args.zone, args.reviewer))
-            print(json.dumps(result, allow_nan=False))
-            return 0
-        if args.today or args.review or args.pending or args.settle or args.report:
+        if args.today or args.lineups:
             from src.daily import run
             print(json.dumps(run(args), allow_nan=False))
             return 0

@@ -53,7 +53,7 @@ The test dates overlap some earlier studies in other leagues. None of these test
 
 The [archive](https://github.com/santos-guidev/Dados_Futebol/tree/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/Bases_de_Dados/FootyStats) supplies explicit half-time scores and prices.
 The forecast code selects fixture keys and the two sets of three prices from the test files.
-A separate agent received anonymous identifiers, prices, forecasts and [review instructions](../.agents/skills/half-time-check/review.md).
+A separate agent received anonymous identifiers, prices, forecasts and [review instructions](https://github.com/raulduk3/half-time-draw-predictor/blob/0978666/.agents/skills/half-time-check/review.md).
 It received no team names, dates, results or news. The code saved [all choices](agent-pilot.json) before it read outcome columns.
 Eight selections lacked both team estimates. The archive lacks quote timestamps and cannot prove price availability.
 This historical pilot cannot measure the additional effect of live news.
@@ -67,9 +67,8 @@ source .venv/bin/activate && python -m src.agent_pilot settle < docs/agent-pilot
 source .venv/bin/activate && python -m src.agent_pilot report
 ```
 
-Use `./half-time --report` for the separate prospective trial. Its first eligible date is 2026-12-16.
-The comparison requires positive lower bounds for agent net units, stressed net units and the difference from Stage 3 A.
-The live decision remains NO BET. The checks are in `tests/test_daily.py`.
+A prospective paper trial started on 2026-12-16 and stopped on 2026-12-17, before any result was settled.
+The tool no longer records bets. Its last version is commit 0978666.
 
 ## Player statistics and half-time draws
 

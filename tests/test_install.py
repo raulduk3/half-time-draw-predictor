@@ -16,7 +16,7 @@ class InstallerTests(unittest.TestCase):
         skills = [home / name for name in (".agents/skills", ".claude/skills", "custom skills")]
         files = [("half-time", b"import sys; print(sys.argv[1])"),
                  (f"{install.SKILL}/SKILL.md", b"Use the installed command."),
-                 (f"{install.SKILL}/lineups.md", b"Lineup review")]
+                 (f"{install.SKILL}/single.md", b"One match")]
         with patch.object(install, "payload", return_value=files), \
                 patch.object(install, "prepare", side_effect=[ValueError("Missing model"), Path(sys.executable)]):
             with self.assertRaisesRegex(ValueError, "Missing model"):
@@ -26,7 +26,7 @@ class InstallerTests(unittest.TestCase):
             for folder in skills:
                 skill = folder / "half-time-check"
                 self.assertIn(str(command), (skill / "SKILL.md").read_text())
-                self.assertTrue((skill / "lineups.md").is_file())
+                self.assertTrue((skill / "single.md").is_file())
             result = subprocess.check_output([str(command), "--demo"], cwd=home, text=True)
             self.assertEqual(result.strip(), "--demo")
             with self.assertRaises(FileExistsError):

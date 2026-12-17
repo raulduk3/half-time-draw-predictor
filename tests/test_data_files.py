@@ -680,8 +680,7 @@ class InstalledForecasts(unittest.TestCase):
         self.assertFalse(any(name.startswith(("data/bets", "models/experiments", "data/processed/daily_trial",
                                               "data/processed/current")) for name in files))
         with patch.object(experiments, "frozen_models", side_effect=AssertionError("private experiment")), \
-                patch.object(experiments, "select", side_effect=AssertionError("new selection")), \
-                patch("src.agent_trial.record", side_effect=AssertionError("paper record")):
+                patch.object(experiments, "select", side_effect=AssertionError("new selection")):
             example = full_panel.demo()
         self.assertEqual(example["recommendation"], "NO BET")
         values = example["models"]["probabilities"]
