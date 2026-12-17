@@ -81,7 +81,7 @@ def board(timezone):
         else:
             offers.append(item)
     now = datetime.now(UTC)
-    ranked, review, kept = [], [], []
+    ranked, review, kept, reviewed = [], [], [], []
     for item in trial.rank(offers):
         if not daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone):
             continue
@@ -92,6 +92,9 @@ def board(timezone):
             saved = trial.record(item, now)
             key = item["id"]
             path = trial.ROOT / "reviews" / (key + ".json")
+            same_offer = (prematch.instant(saved["kickoff"]) == prematch.instant(item["kickoff"])
+                          and all(saved["quote"][k] == item["quote"][k]
+                                  for k in ("book", "ft_1x2", "ht_1x2")))
             if path.exists():
                 decision = trial.read(path)
                 if decision["forecast"] != trial.checksum(saved):
@@ -100,11 +103,21 @@ def board(timezone):
                 item["reason"] = decision["reason"]
                 if decision["action"] == "keep":
                     kept.append({**saved, "reason": decision["reason"]})
+                    if same_offer:
+                        item["recommendation"] = "PAPER BET"
             elif (now - prematch.instant(saved["observed_at"]) > trial.AGE
                   or prematch.instant(saved["kickoff"]) <= now):
                 item["review"] = "Original review window expired"
-            else:
+            elif same_offer:
                 review.append(saved)
+            # Keep the original paper decision separate from any replacement quote.
+            if item.get("review") == "reject":
+                reviewed.append(dict(saved, review="reject", reason=item["reason"]))
+            elif not same_offer:
+                item.update(review="changed", reason="The current offer or kickoff differs from the reviewed one.")
+                reviewed.append(item)
+            elif item.get("review") == "keep":
+                reviewed.append(item)
         ranked.append(item)
     def current(items):
         return [item for item in items
@@ -116,7 +129,7 @@ def board(timezone):
                      for q in [item["quote"], *(alt["quote"] for alt in item["alternatives"])])
     return {"date": str(now.astimezone(zone).date()), "zone": timezone, "as_of": now.isoformat(),
             "sources": daily_prices.SOURCES, "price_pairs_by_source": counts, "errors": errors,
-            "recommendation": "NO BET", "paper_review": trial.rank(review),
+            **trial.shortlist(reviewed), "paper_review": trial.rank(review),
             "previously_kept_at_original_price": trial.rank(kept),
             "ranked": ranked, "restricted": restricted, "exchanges": exchanges, "skipped": skipped}
 

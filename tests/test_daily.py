@@ -176,3 +176,57 @@ class DailyTests(unittest.TestCase):
         path.write_text(path.read_text().replace("X v Y", "X v Z"))
         with self.assertRaises(ValueError):
             trial.report()
+
+    def test_daily_picks(self):
+        from datetime import timedelta
+        from src import agent_trial as trial, daily, daily_prices
+
+        def game(club, price):
+            return daily_prices.snapshot(
+                f"League | {club} v Visitors | 2026-12-16", self.now + timedelta(minutes=30),
+                "Example Book", "https://example.org/price", [3, 3, 3], [3, price, 3], self.now)
+
+        games = [game("North", 2.5), game("West", 3), game("South", 2.7), game("Below", 2),
+                 dict(game("Excluded", 5), restriction="Multiple selections"),
+                 dict(game("Exchange", 6), exchange=True, restriction="Reference only")]
+        with patch.object(daily_prices, "fetch", return_value=(games, [])), \
+                patch.object(daily, "datetime") as clock:
+            clock.now.return_value = self.now
+            before = daily.board("America/Chicago")
+            self.assertEqual(before["picks"], [])
+            high, middle, low = before["paper_review"]
+            games[0] = game("North", 2.4)
+            self.assertEqual([g["id"] for g in daily.board("America/Chicago")["paper_review"]],
+                             [high["id"], middle["id"]])
+            games[0] = game("North", 2.5)
+            decisions = [
+                dict(id=low["id"], action="keep", reason="Both venue estimates clear 40%."),
+                dict(id=high["id"], action="reject", reason="The other quotes contradict this price."),
+                dict(id=middle["id"], action="keep", reason="The direct price supports a level half.")]
+            result = trial.review(dict(agent="offline", decisions=decisions), self.now)
+            after = daily.board("America/Chicago")
+            for output in (result, after):
+                self.assertEqual(output["recommendation"], "PAPER BET")
+                self.assertEqual([x["fixture"] for x in output["picks"]],
+                                 ["League | South v Visitors | 2026-12-16", "League | North v Visitors | 2026-12-16"])
+                pick = output["picks"][1]
+                self.assertEqual(pick["bet"], "Half-time draw")
+                self.assertEqual(pick["kickoff"], "2026-12-16T19:30:00+00:00")
+                self.assertEqual((pick["book"], pick["price"], pick["break_even"]), ("Example Book", 2.5, .4))
+                self.assertEqual(pick["reason"], "Both venue estimates clear 40%.")
+                self.assertEqual(pick["source"], "https://example.org/price")
+                self.assertGreater(pick["stage3_a"], pick["break_even"])
+                rejected, = output["passes"]
+                self.assertEqual(rejected["fixture"], "League | West v Visitors | 2026-12-16")
+                self.assertEqual(rejected["reason"], "The other quotes contradict this price.")
+            self.assertEqual([g["recommendation"] for g in after["ranked"]],
+                             ["NO BET", "PAPER BET", "PAPER BET", "NO BET"])
+
+            # One price still clears the threshold but differs from the reviewed price.
+            games[0], games[2] = game("North", 2.4), game("South", 1.8)
+            changed = daily.board("America/Chicago")
+            self.assertEqual(changed["picks"], [])
+            self.assertEqual(changed["recommendation"], "NO BET")
+            self.assertEqual(trial.report()["selected"], 3)
+            clock.now.return_value = self.now + timedelta(minutes=30)
+            self.assertEqual(daily.board("America/Chicago")["picks"], [])

@@ -115,6 +115,21 @@ def _forecast(key):
     return read(path)
 
 
+def shortlist(reviewed):
+    """Return the reviewed matches in model order, without a second price download."""
+    picks, passes = [], []
+    for game in rank(reviewed):
+        quote = game["quote"]
+        row = {key: game[key] for key in ("id", "fixture", "kickoff", "price", "observed_at",
+                                         "stage3_a", "market", "break_even", "gross_edge", "reason")}
+        row.update(bet="Half-time draw", book=quote["book"], source=quote["source"])
+        if game["review"] == "keep" and game["selected"] and not game.get("restriction"):
+            picks.append(row)
+        else:
+            passes.append(row)
+    return {"recommendation": "PAPER BET" if picks else "NO BET", "picks": picks, "passes": passes}
+
+
 def review(submission, now):
     agent = submission["agent"]
     if not isinstance(agent, str) or not agent.strip():
@@ -125,7 +140,7 @@ def review(submission, now):
     if (not isinstance(evidence, dict) or not set(evidence) <= set(actions)
             or set(submission) - {"agent", "decisions", "facts"}):
         raise ValueError("Supply evidence only for submitted decisions")
-    pending = []
+    pending, reviewed = [], []
     for key, action in actions.items():
         game = _forecast(key)
         seen = instant(game["observed_at"])
@@ -141,10 +156,12 @@ def review(submission, now):
             facts = assess(data, now)["context"]
         pending.append((path, {**action, "agent": agent, "facts": facts, "forecast": checksum(game),
                                "reviewed_at": now.isoformat()}))
+        reviewed.append(dict(game, review=action["action"], reason=action["reason"]))
+    result = shortlist(reviewed)
     for path, payload in pending:
         seal(path, payload)
     return {"reviewed": len(pending), "kept": [k for k, r in actions.items() if r["action"] == "keep"],
-            "recommendation": "NO BET"}
+            **result}
 
 
 def due(now):
