@@ -4,6 +4,83 @@ Estimate the probability that a soccer match will be level at half-time. The pre
 
 The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
 
+## Run from any agent
+
+The command reads and writes JSON. It needs Python 3.12, time zone data and access to the public feeds.
+For prices, Stage 3 A and lineup checks, install only the existing HTTP dependency.
+Run these commands at the root of a fresh checkout.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install requests==2.32.5
+./half-time --lineups --zone Europe/London
+```
+
+The launcher finds its own folder and uses the adjacent virtual environment.
+You can pass an absolute path from any directory, for example `python "/path to/project/half-time" --today`.
+On Windows use `py -3.12` and `.venv\Scripts\python.exe`. Supply an IANA time zone database if the system lacks one.
+For optional team forecasts and settled trial statistics, use the full [requirements](requirements.txt) and local data.
+Missing optional models appear in `models.notes`. The tool does not retrain them.
+
+To install the command and skill on Linux or macOS, run these commands once.
+Use a directory on your PATH for the command. Skip links that already exist.
+
+```sh
+mkdir -p "$HOME/.local/bin" "$HOME/.agents/skills" "$HOME/.claude/skills"
+ln -s "$PWD/half-time" "$HOME/.local/bin/half-time"
+ln -s "$PWD/.agents/skills/half-time-check" "$HOME/.agents/skills/half-time-check"
+ln -s "$PWD/.agents/skills/half-time-check" "$HOME/.claude/skills/half-time-check"
+```
+
+Use `/half-time-check` in [Claude Code](https://code.claude.com/docs/en/skills) or `/skill:half-time-check` in [Pi](https://pi.dev/docs/skills).
+Other agents can read [SKILL.md](.agents/skills/half-time-check/SKILL.md) and call the same command.
+If your client uses a different skill folder, copy the entire `half-time-check` directory there.
+Keep the checkout available. Set `HALF_TIME_HOME` to an absolute, private, writable directory to isolate each user's records.
+It defaults to `data/processed` in the checkout. Use the same location for the scan and review.
+
+## Check lineups before kickoff
+
+Ask your agent to check lineups, or run `half-time --lineups` once.
+The command checks today's upcoming singles in the next hour. The default zone is America/Chicago.
+The early window covers more than 30 and up to 60 minutes before kickoff. The late window covers the last 30 minutes.
+Only a positive Stage 3 A estimate at the current price can request review.
+
+- `requests` contains eligible offers, forecasts and any earlier price from the daily trial.
+  For mapped leagues, the tool checks ESPN for the same teams, competition, kickoff and pre-match status.
+  ESPN can omit starters. Its retrieval time cannot establish when the teams published their lineups.
+- The agent checks the official team sheet and submits its [decision](.agents/skills/half-time-check/lineups.md) to `half-time --lineup-review`.
+  Python validates the fields, times and names. The reviewer must verify the source content.
+  A keep needs a dated source, both starting elevens, a reason and the strongest contrary evidence.
+- The command retrieves prices again. Only an unchanged offer after review can enter `picks`.
+  Pass after `expires_at`, on a price change or at kickoff. No review means NO BET.
+  Each window has its own record under `lineups/`. No lineup check writes to the paper trial or training data.
+
+### Optional schedule
+
+Run `half-time --lineups` twice an hour with any scheduler. Save stdout as JSON.
+This command makes no AI calls. It retrieves prices and lineup leads. It cannot place a wager.
+For example, on Linux with a user systemd session, install the [example units](examples/systemd).
+Check the command path and time zone in the service first.
+
+```sh
+mkdir -p "$HOME/.config/systemd/user"
+cp examples/systemd/half-time-lineups.* "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now half-time-lineups.timer
+systemctl --user start half-time-lineups.service
+cat "$HOME/.local/state/half-time-check/latest.json"
+```
+
+The timer runs at minutes 05 and 35 while the user service manager runs.
+To stop it, run `systemctl --user disable --now half-time-lineups.timer`.
+Always run a fresh check before you use a recommendation. The saved file can expire.
+
+For unattended review, pass `--reviewer /absolute/path/to/program` to `--lineups`.
+Use a trusted executable. It runs as your user and can consume your provider quota.
+It receives one JSON object with a `requests` array on stdin. Return one [lineup review](.agents/skills/half-time-check/lineups.md) on stdout for the entire batch.
+Use stderr for logs. The command allows 120 seconds and one automatic attempt per fixture, kickoff and window.
+An error leaves the request available for manual review. The default schedule has no reviewer.
+
 ## Today's half-time draws
 
 Ask an agent in this repository to use `$half-time-check` for today's games.
