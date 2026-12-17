@@ -1,6 +1,6 @@
 """Read public football schedules and paired 1X2 quotes. Times are retrieval times."""
 
-from collections import Counter
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from html import unescape
@@ -9,11 +9,15 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from src import agent_trial, live_prices, poly_prices, stake_prices
 from src.prematch import draw_probability, instant
 
 SG = "https://sgodds.com/football/current-odds"
 NESINE = "https://cdnbulten.nesine.com/api/bulten/getprebultenfull"
+SOURCES = [SG, NESINE, stake_prices.STAKE, live_prices.API, poly_prices.POLY]
 LEAGUES = {"English Premier": "E0", "English League Champ": "E1", "French League": "F1",
+           "england/premier-league": "E0", "france/ligue-1": "F1", "italy/serie-a": "I1",
+           "spain/la-liga": "SP1", "germany/bundesliga": "D1",
            "Spanish League": "SP1", "Italian League": "I1", "German League": "D1",
            "Dutch League": "N1", "İngiltere Premier Lig": "E0", "Almanya Bundesliga": "D1",
            "İtalya Serie A": "I1", "İspanya La Liga": "SP1", "Fransa Ligue 1": "F1",
@@ -27,15 +31,52 @@ ALIASES = {"Manchester City": "Man City", "Manchester Utd": "Man United", "Notti
            "FC St Pauli": "St Pauli", "Deportivo": "La Coruna", "Sheffield Utd": "Sheffield United",
            "West Bromwich": "West Brom"}
 
+# Keep cup aliases local to the competition. Never match on kickoff alone.
+COMPETITIONS = {"UEFA Konferans Ligi": "UE Conference",
+        "india/indian-super-league": "Indian S League", "Hindistan Süper Ligi": "Indian S League",
+        "iran/pro-league": "İran Pro Ligi", "kuwait/kuwait-league": "Kuveyt Premier Ligi",
+        "vietnam/v-league-1": "Vietnam V-Ligi",
+        "international-clubs/uefa-conference-league": "UE Conference",
+        "İngiltere Lig Kupası": "English League Cup", "İngiltere 2. Lig": "English League Two",
+        "Suudi Arabistan Pro Lig": "Saudi League", "İspanya Kral Kupası": "Spanish Cup",
+        "guatemala/liga-nacional-apertura": "Guatemala Ulusal Lig, Açılış Playoff"}
+CLUBS = {
+    "Indian S League": {"Mohun Bagan Super Giant": "Mohun Bagan", "Bengaluru FC": "Bengaluru",
+                        "East Bengal FC": "East Bengal", "SC East Bengal": "East Bengal"},
+    "İran Pro Ligi": {"Mes Shahr-e Babak": "Mes Shahr e Babak", "Tractor Tabriz": "TS Tabriz",
+                      "Nassaji Mazandaran FC": "Nassaji Maz.", "Sepahan SC": "M. Sepahan",
+                      "Aluminium Arak": "Aluminium A."},
+    "Kuveyt Premier Ligi": {"Al Arabi": "AL Arabi", "Al Salmiyah": "AL Salmiya SC"},
+    "Vietnam V-Ligi": {"Cong An Ha Noi FC": "Cong An Nhan Dan", "Haiphong FC": "Hai Phong"},
+    "UE Conference": {
+        "CSKA Sofya": "CSKA Sofia", "Kızıl Yıldız": "Crvena Zvezda",
+        "Zalgiris Kaunas": "Kauno Zalgiris", "FK Kauno Zalgiris": "Kauno Zalgiris",
+        "SC Friburgo": "Freiburg", "Banja Luka": "Borac", "FK Borac Banja Luka": "Borac",
+        "Riga": "Riga FC", "Iberia 1999": "Iberia Tbilisi", "Nordsjælland": "Nordsjaelland",
+        "Kuopion": "KuPS", "KF Egnatia R.": "Egnatia", "Pafos FC": "Pafos",
+        "Heart of Midlothian FC": "Hearts", "Atalanta BC": "Atalanta", "Mjallby": "Mjallby AIF",
+        "Ajax Ámsterdam": "Ajax", "Getafe CF": "Getafe", "Panathinaikos Atenas": "Panathinaikos",
+        "Brighton & Hove Albion FC": "Brighton", "Twente": "Twente Enschede",
+        "FC Twente Enschede": "Twente Enschede", "K. Almaty": "Kairat Almaty",
+        "Hajduk Split": "Hajduk", "KAA Gent": "Gent", "Brann": "SK Brann",
+        "Lincoln Red": "Red Imps", "AGF Aarhus": "Aarhus", "FC Lugano": "Lugano",
+        "St. Truidense": "Sint Truiden", "St. Truidense VV": "Sint Truiden",
+        "Un. Craiova": "CSU Craiova", "CS Universitatea Craiova 1948": "CSU Craiova",
+        "Kopenhag": "FC Copenhagen", "FC Copenhague": "FC Copenhagen"},
+    "Saudi League": {"AL Riyadh": "Al Riyadh", "AL Ittihad": "Al Ittihad", "Al Hilal": "Al Hilal (KSA)"},
+    "Spanish Cup": {"Andorra": "FC Andorra", "S. Gijon": "Sporting Gijon", "Ath Bilbao": "Athletic Bilbao"},
+    "Guatemala Ulusal Lig, Açılış Playoff": {"CSD Xelajú MC": "Xelaju", "CSD Municipal": "Municipal"},
+}
+
 
 def upcoming(kickoff, now, zone):
     return kickoff > now and kickoff.astimezone(zone).date() == now.astimezone(zone).date()
 
 
 def fixture(league, home, away, kickoff):
-    code = LEAGUES.get(league, league)
-    if league in LEAGUES:
-        home, away = ALIASES.get(home, home), ALIASES.get(away, away)
+    code = LEAGUES.get(league, COMPETITIONS.get(league, league))
+    aliases = ALIASES if league in LEAGUES else CLUBS.get(code, {})
+    home, away = aliases.get(home, home), aliases.get(away, away)
     return f"{code} | {home} v {away} | {kickoff.astimezone(UTC).date()}"
 
 
@@ -135,7 +176,7 @@ def sg_quote(item):
         return {"fixture": name, "kickoff": kick.isoformat(), "skip": str(error)}
 
 
-def fetch(zone):
+def _books(zone):
     games, errors = [], []
     try:
         feed = get(NESINE).json()["sg"]
@@ -152,23 +193,65 @@ def fetch(zone):
     return games, errors
 
 
+def fetch(zone):
+    """Isolate source failures. Preserve a deterministic order across downloads."""
+    games, errors = [], []
+    readers = {"Bookmakers": _books, "Stake": stake_prices.fetch,
+               "Kalshi": live_prices.daily, "Polymarket": poly_prices.fetch}
+    with ThreadPoolExecutor(len(readers)) as pool:
+        jobs = {name: pool.submit(reader, zone) for name, reader in readers.items()}
+        for name, task in jobs.items():
+            try:
+                rows, problems = task.result()
+                games.extend(rows)
+                errors.extend(problems)
+            except (OSError, KeyError, ValueError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+                errors.append(f"{name}: {exc}")
+    return games, errors
+
+
 def today(games, now, zone):
-    upcoming_games = [g for g in games if upcoming(instant(g["kickoff"]), now, zone)]
-    # A single offer takes precedence over a multi-only line for the same fixture.
-    singles = {g["fixture"] for g in upcoming_games if g.get("quotes") and not g.get("restriction")}
-    upcoming_games = [g for g in upcoming_games if g["fixture"] not in singles
-                      or (g.get("quotes") and not g.get("restriction"))]
-    counts = Counter(g["fixture"] for g in upcoming_games)
+    """Select a complete snapshot per fixture. Never combine legs from different books."""
+    groups = defaultdict(list)
     ready, skipped = [], []
-    for game in upcoming_games:
+    for game in games:
+        if not upcoming(instant(game["kickoff"]), now, zone):
+            continue
         name = game["fixture"]
-        problem = game.get("skip")
-        if counts[name] != 1:
-            problem = "Duplicate fixture"
-        elif not game.get("quotes") or "ft_1x2" not in game["quotes"][-1]:
-            problem = problem or "Missing price pair"
-        if problem:
-            skipped.append({"fixture": name, "reason": problem})
-        else:
-            ready.append(game)
+        try:
+            if game.get("skip"):
+                raise ValueError(game["skip"])
+            if not game.get("quotes"):
+                raise ValueError("Missing price pair")
+            quote = game["quotes"][-1]
+            if quote["fixture"] != name or not quote["book"]:
+                raise ValueError("Unverified quote")
+            observed = instant(quote["observed_at"])
+            if observed > now or now - observed > agent_trial.AGE:
+                raise ValueError("Expired or future price")
+            draw_probability(quote["ht_1x2"])
+            draw_probability(quote["ft_1x2"])
+            if game.get("exchange") and not game.get("restriction"):
+                raise ValueError("Exchange quotes require a restriction")
+        except (KeyError, TypeError, ValueError) as exc:
+            skipped.append({"fixture": name, "reason": str(exc)})
+            continue
+        groups[name].append(game)
+
+    for name, rows in groups.items():
+        if len({instant(g["kickoff"]) for g in rows}) != 1:
+            skipped.append({"fixture": name, "reason": "Conflicting kickoff times"})
+            continue
+        if len({g["quotes"][-1]["book"] for g in rows}) != len(rows):
+            skipped.append({"fixture": name, "reason": "Duplicate fixture"})
+            continue
+        # Prefer singles, then the highest draw price, with a stable tie-break.
+        def priority(g):
+            q = g["quotes"][-1]
+            return bool(g.get("restriction")), -q["ht_1x2"][1], q["book"]
+        best, *others = sorted(rows, key=priority)
+        if others:
+            best = dict(best, alternatives=[dict(quote=g["quotes"][-1], restriction=g.get("restriction"))
+                                            for g in others])
+        ready.append(best)
     return ready, skipped

@@ -1,5 +1,6 @@
 """Daily pre-match board. Only positive Stage 3 A singles enter the prospective comparison."""
 
+from collections import Counter
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -48,8 +49,11 @@ def card(game, news, now):
         except (ValueError, OSError, RuntimeWarning, ImportError) as exc:
             panel["notes"].append(f"External methods unavailable: {exc}")
     values = trial.baseline(quote["ht_1x2"], quote["ft_1x2"])
+    if restriction:
+        values["selected"] = False
     return {"id": trial.checksum(name)[:20], "fixture": name, "kickoff": result["kickoff"],
             "observed_at": quote["observed_at"], "quote": quote, **values, "models": panel,
+            "alternatives": game.get("alternatives", []),
             "facts": result["context"], "restriction": restriction,
             "recommendation": "NO BET"}
 
@@ -63,14 +67,19 @@ def board(timezone):
     except (OSError, ValueError, KeyError, TypeError) as exc:
         news = {}
         errors.append(f"FPL unavailable: {exc}")
-    offers, restricted = [], []
+    offers, restricted, exchanges = [], [], []
     for game in games:
         try:
             item = card(game, news.get(game["fixture"]), datetime.now(UTC))
         except (KeyError, ValueError, TypeError, OSError) as exc:
             skipped.append({"fixture": game["fixture"], "reason": str(exc)})
             continue
-        (restricted if item["restriction"] else offers).append(item)
+        if game.get("exchange"):
+            exchanges.append(item)
+        elif item["restriction"]:
+            restricted.append(item)
+        else:
+            offers.append(item)
     now = datetime.now(UTC)
     ranked, review, kept = [], [], []
     for item in trial.rank(offers):
@@ -97,13 +106,19 @@ def board(timezone):
             else:
                 review.append(saved)
         ranked.append(item)
-    restricted = [item for item in restricted
-                  if daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone)]
+    def current(items):
+        return [item for item in items
+                if daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone)
+                and now - prematch.instant(item["observed_at"]) <= trial.AGE]
+
+    restricted, exchanges = current(restricted), current(exchanges)
+    counts = Counter(q["book"] for item in ranked + restricted + exchanges
+                     for q in [item["quote"], *(alt["quote"] for alt in item["alternatives"])])
     return {"date": str(now.astimezone(zone).date()), "zone": timezone, "as_of": now.isoformat(),
-            "sources": [daily_prices.SG, daily_prices.NESINE], "errors": errors,
+            "sources": daily_prices.SOURCES, "price_pairs_by_source": counts, "errors": errors,
             "recommendation": "NO BET", "paper_review": trial.rank(review),
             "previously_kept_at_original_price": trial.rank(kept),
-            "ranked": ranked, "restricted": restricted, "skipped": skipped}
+            "ranked": ranked, "restricted": restricted, "exchanges": exchanges, "skipped": skipped}
 
 
 def run(args):
