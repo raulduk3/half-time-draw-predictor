@@ -89,3 +89,37 @@ class PublicPrices(unittest.TestCase):
                     self.assertTrue(row["exchange"] and row["restriction"])
                 else:
                     self.assertIn("skip", row)
+
+    def test_source_merge(self):
+        def offer(league, home, away, book, price, ft, age=0):
+            name = prices.fixture(league, home, away, self.kick)
+            return prices.snapshot(name, self.kick, book, "https://example.org/price",
+                                   ft, [3, price, 4], self.now - timedelta(minutes=age))
+
+        def other(book, price, age=0):
+            return offer("UE Conference", "Gent", "SK Brann", book, price, [2, 4, 5], age)
+
+        best = offer("international-clubs/uefa-conference-league", "KAA Gent", "SK Brann",
+                     "Alpha", 2.5, [1.9, 3.7, 4.5])
+        second = other("Beta", 2.4)
+        restricted = dict(other("Multi", 3.5), restriction="Multiple selections")
+        with patch.object(prices, "_books", return_value=([second, restricted], [])), \
+                patch.object(stake_prices, "fetch", return_value=([best], [])), \
+                patch.object(live_prices, "daily", side_effect=TimeoutError("timeout")), \
+                patch.object(poly_prices, "fetch", return_value=([], ["Incomplete exchange data"])):
+            rows, errors = prices.fetch(self.zone)
+        self.assertCountEqual(errors, ["Kalshi: timeout", "Incomplete exchange data"])
+        rows += [other("Expired", 4, 16), other("Future", 5, -1)]
+        (winner,), skipped = prices.today(rows[::-1], self.now, self.zone)
+        self.assertEqual(winner["fixture"], "UE Conference | Gent v SK Brann | 2026-12-17")
+        quote, = winner["quotes"]
+        self.assertEqual(quote["book"], "Alpha")
+        self.assertEqual(quote["ht_1x2"], [3, 2.5, 4])
+        self.assertEqual(quote["ft_1x2"], [1.9, 3.7, 4.5])
+        self.assertEqual([a["quote"]["book"] for a in winner["alternatives"]], ["Beta", "Multi"])
+        self.assertEqual([x["reason"] for x in skipped], ["Expired or future price"] * 2)
+        for problem, conflict in [("Duplicate fixture", best),
+                                  ("Conflicting kickoff times", dict(second, kickoff="2026-12-17T20:05Z"))]:
+            ready, skipped = prices.today([best, conflict], self.now, self.zone)
+            self.assertEqual(ready, [])
+            self.assertEqual(skipped[0]["reason"], problem)
