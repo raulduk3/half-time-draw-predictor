@@ -128,6 +128,97 @@ class DailyTests(unittest.TestCase):
         self.review = dict(agent="agent v1", decisions=[
             dict(id=self.game["id"], action="reject", reason="Both team estimates fall short")])
 
+    def test_research_ranking(self):
+        import json
+        from pathlib import Path
+        import tempfile
+        from src import research
+
+        config = research.settings()
+        self.assertEqual(config, {"rank_by": "blend_edge", "top": 5, "weights": {"default": 1.0}})
+        other = {"quote": dict(self.game["quote"], book="Other", ht_1x2=[3.5, 2.2, 3.5])}
+        wide = dict(self.game, id="b" * 20, alternatives=[other])
+        rows = research.rank([self.game, wide], dict(config, top=1))
+        self.assertEqual([r["id"] for r in rows], [wide["id"], self.game["id"]])
+        first, second = rows
+        self.assertEqual((first["rank"], first["research"], second["research"]), (1, True, False))
+        self.assertAlmostEqual(first["models"]["market:Other"]["p"], (1/2.2) / (1/2.2 + 2/3.5))
+        self.assertTrue(first["models"]["market"]["same_book"])
+        self.assertFalse(first["models"]["A"]["same_book"])
+        self.assertEqual(first["count"], second["count"] + 1)
+        values = {name: m["p"] for name, m in second["models"].items()}
+        self.assertAlmostEqual(second["blend"], sum(values.values()) / len(values))
+        self.assertAlmostEqual(second["blend_edge"], second["blend"] * 3 - 1)
+        self.assertEqual(second["best"], "A")
+        self.assertEqual(second["clear"], ["A"])
+        # Only Stage 3 A counts when every other weight is zero.
+        only_a = research.score(self.game, {"default": 0, "A": 2})
+        self.assertAlmostEqual(only_a["blend"], self.game["stage3_a"])
+        self.assertIsNone(research.score(self.game, {"default": 0})["blend_edge"])
+        for rule in ("spread", "best_edge"):
+            self.assertEqual(research.rank([self.game, wide], dict(config, rank_by=rule))[0]["id"], wide["id"])
+        self.assertEqual(first["best"], "A")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "research.json"
+            for bad in [dict(config, rank_by="price"), dict(config, top=-1), dict(config, weights={"A": 1}),
+                        dict(config, weights={"default": -1}), dict(config, extra=1)]:
+                path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    research.settings(path)
+            path.write_text(json.dumps(dict(config, top=2)))
+            with patch.dict("os.environ", {"HALF_TIME_RESEARCH": str(path)}):
+                self.assertEqual(research.settings()["top"], 2)
+        with self.assertRaises(ValueError):
+            research.estimates(dict(self.game, models={"probabilities": {"A": 1.5}}))
+
+    def test_model_panel(self):
+        from datetime import timedelta
+        from src import agent_trial as trial, daily, daily_prices
+
+        def game(club, price):
+            return daily_prices.snapshot(
+                f"League | {club} v Visitors | 2026-12-16", self.now + timedelta(minutes=30),
+                "Example Book", "https://example.org/price", [3, 3, 3], [3, price, 3], self.now)
+
+        games = [game("North", 3), game("Below", 2), dict(game("Excluded", 5), restriction="Multiple selections")]
+        with patch.object(daily_prices, "fetch", return_value=(games, [])), \
+                patch.object(daily, "datetime") as clock:
+            clock.now.return_value = self.now
+            board = daily.board("America/Chicago")
+        self.assertEqual(len(board["research"]), 2)
+        self.assertEqual(board["research"][0]["fixture"], "League | North v Visitors | 2026-12-16")
+        self.assertEqual(board["research_settings"]["rank_by"], "blend_edge")
+        self.assertEqual(len(list((trial.ROOT / "panel").glob("*.json"))), 3)
+        self.assertEqual(len(list((trial.ROOT / "forecasts").glob("*.json"))), 1)
+        with self.assertRaises(ValueError):
+            trial.observe(dict(self.game, result=1), self.now)
+        with self.assertRaises(ValueError):
+            trial.observe(self.game, self.now + timedelta(minutes=16))
+        later = self.now + timedelta(hours=3)
+        pending = trial.due(later)
+        self.assertEqual(len(pending), 3)
+        scores = {"North": [0, 0], "Below": [1, 0], "Excluded": [2, 2]}
+        trial.settle([dict(row, status="final", source="https://example.org/result",
+                           ht=next(v for k, v in scores.items() if k in row["fixture"]))
+                      for row in pending], later)
+        self.assertEqual(trial.due(later), [])
+        result = trial.report()
+        self.assertEqual(result["selected"], 1)
+        panel = result["model_scores"]
+        self.assertEqual(panel["settled_games"], 3)
+        market = panel["models"]["market"]
+        # The excluded offer has a book under 100%, so its own market clears 5.00 once: +4 units.
+        self.assertEqual((market["games"], market["paper_bets"], market["paper_units"]), (3, 1, 4.))
+        self.assertAlmostEqual(market["draw_rate"], 2 / 3)
+        stage3 = panel["models"]["A"]
+        # Stage 3 A clears 3.00 and 5.00, and both halves end level: +2 and +4 units.
+        self.assertEqual((stage3["paper_bets"], stage3["paper_units"]), (2, 6.))
+        self.assertIn("blend", panel["models"])
+        path = next((trial.ROOT / "panel").glob("*.json"))
+        path.write_text(path.read_text().replace("Visitors", "Guests"))
+        with self.assertRaises(ValueError):
+            trial.report()
+
     def test_agent_veto(self):
         from datetime import timedelta
         from src import agent_trial as trial

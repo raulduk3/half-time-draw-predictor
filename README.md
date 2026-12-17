@@ -143,6 +143,14 @@ The skill checks the offer again after a new keep. A new bookmaker, price or kic
 The review window ends after 15 minutes or at kickoff, whichever comes first. Earlier paper reviews cannot trigger a real-money recommendation.
 The skill cannot place a bet. No test has established a profit. If the quoted single is unavailable, pass.
 
+The `research` field ranks every single for research by a weighted blend of all available forecasts.
+Each row gives every model's probability and edge at the quoted price, and other bookmakers' half-time prices
+without their margin. The default in `src/research.json` gives each forecast the same weight, ranks by the
+blend's gross edge and marks the first five games. Pass `--research FILE` or set `HALF_TIME_RESEARCH` to use
+other weights, `rank_by` (`blend_edge`, `best_edge` or `spread`) or `top`. The ranking never selects a bet.
+The daily scan also keeps the first model panel of every single in `daily_trial/panel/`. `--pending` lists
+these games for a score check, and `--report` scores each model and the blend in `model_scores`.
+
 The trial still measures hypothetical returns. It counts a missed review as a keep only for the paper comparison.
 The second command compares the paper records. It never trains a model.
 

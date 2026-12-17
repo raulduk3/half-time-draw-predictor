@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from src import agent_trial as trial, daily_prices, live_teams, model_panel, prematch
+from src import agent_trial as trial, daily_prices, live_teams, model_panel, prematch, research
 
 
 def premier_news(games):
@@ -53,6 +53,7 @@ def same_offer(saved, item):
 
 def board(timezone, *, lineup_window=None):
     zone = ZoneInfo(timezone)
+    config = research.settings()
     raw, errors = daily_prices.fetch(zone)
     now = datetime.now(UTC)
     games, skipped = daily_prices.today(raw, now, zone)
@@ -87,6 +88,8 @@ def board(timezone, *, lineup_window=None):
         if now - prematch.instant(item["observed_at"]) > trial.AGE:
             skipped.append({"fixture": item["fixture"], "reason": "Expired price"})
             continue
+        if lineup_window is None:
+            trial.observe(item, now)
         if item["selected"] and lineup_window is None:
             saved = trial.record(item, now)
             key = item["id"]
@@ -123,12 +126,15 @@ def board(timezone, *, lineup_window=None):
                 and now - prematch.instant(item["observed_at"]) <= trial.AGE]
 
     restricted, exchanges = current(restricted), current(exchanges)
+    for item in restricted if lineup_window is None else []:
+        trial.observe(item, now)
     counts = Counter(q["book"] for item in ranked + restricted + exchanges
                      for q in [item["quote"], *(alt["quote"] for alt in item["alternatives"])])
     return {"date": str(now.astimezone(zone).date()), "zone": timezone, "as_of": now.isoformat(),
             "sources": daily_prices.SOURCES, "price_pairs_by_source": counts, "errors": errors,
             **trial.shortlist(reviewed), "paper_review": trial.rank(review),
             "previously_kept_at_original_price": trial.rank(kept),
+            "research": research.rank(ranked, config), "research_settings": config,
             "ranked": ranked, "restricted": restricted, "exchanges": exchanges, "skipped": skipped}
 
 
