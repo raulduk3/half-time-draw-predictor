@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 # ─── Config ──────────────────────────────────────────────────────────────────
-PAID_KEY = "39186881a5ca76e74236220a683a025a"
+PAID_KEY = os.environ.get("ODDS_API_KEY", "")
 API_HOST = "https://api.the-odds-api.com"
 HT_MARKET = "h2h_h1"  # 1st half 3-way on historical endpoint
 REGIONS = "us,uk,eu"
@@ -387,6 +387,10 @@ if __name__ == "__main__":
     parser.add_argument("--batch-size", type=int, default=50,
                         help="Save checkpoint every N events")
     args = parser.parse_args()
+
+    if not PAID_KEY and not args.dry_run:
+        print("ODDS_API_KEY is not set. Set it to a paid key of The Odds API.", file=sys.stderr)
+        sys.exit(2)
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 

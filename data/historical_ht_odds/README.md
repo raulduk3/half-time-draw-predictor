@@ -8,11 +8,11 @@ This directory contains real half-time (1st half 3-way) draw odds pulled from Th
 
 | File | Description |
 |------|-------------|
-| `ht_draw_odds.csv` | **PRIMARY** — Real HT draw odds from Pinnacle (141 events) |
+| `ht_draw_odds.csv` | **PRIMARY** — Real HT draw odds (798 events, 789 with a Pinnacle price) |
 | `historical_h2h_odds.json` | Full-time (H2H) 3-way odds for 19,954 events (2022–2026) |
 | `multi_book_features.parquet` | FT draw odds features (multi-bookmaker aggregates, used as proxy) |
-| `pull_checkpoint.json` | H2H pull checkpoint (1,150 sport-date combos done) |
-| `ht_pull_checkpoint.json` | HT pull checkpoint (227 events processed) |
+| `pull_checkpoint.json` | H2H pull checkpoint (1,224 sport-date combos done) |
+| `ht_pull_checkpoint.json` | HT pull checkpoint (884 events processed) |
 | `pull_ht_odds.py` → `../../src/` | Script to pull more HT odds when credits available |
 
 ---
@@ -20,9 +20,9 @@ This directory contains real half-time (1st half 3-way) draw odds pulled from Th
 ## ht_draw_odds.csv
 
 ### Coverage
-- **Seasons**: 2023-24 only
+- **Seasons**: 2023-24 (141 matches) and 2025-26 (657 matches)
 - **Leagues**: EPL (E0), La Liga (SP1), Serie A (I1), Bundesliga (D1), Ligue 1 (F1)
-- **Records**: 141 matches
+- **Records**: 798 matches
 - **Bookmaker**: Primarily Pinnacle (best sharp line for HT markets)
 
 ### Schema
@@ -49,8 +49,8 @@ n_books_with_ht     - Number of bookmakers with H1 data
 ```
 
 ### Odds Distribution (Pinnacle HT Draw)
-- Min: 2.00, Max: 4.15, Avg: 2.46
-- Range makes sense: HT draws have ~40% base probability; 2.46 ≈ 1/0.40 with margin
+- Min: 1.84, Max: 4.15, Avg: 2.41
+- Range makes sense: HT draws have ~40% base probability; 2.41 ≈ 1/0.40 with margin
 
 ---
 
@@ -63,8 +63,8 @@ n_books_with_ht     - Number of bookmakers with H1 data
 - Pinnacle started offering historical h2h_h1 snapshots around **August–September 2023**
 - Before that date: API returns `HISTORICAL_MARKETS_UNAVAILABLE_AT_DATE`
 
-### Credit Usage
-- Plan: 20,000 credits (paid key: `3490018fc5a33ab64916f395675e3b99`)
+### Credit Usage (February 2026, not updated after the 2025-26 pull)
+- Plan: 20,000 credits (paid key, not kept in this repository; set `ODDS_API_KEY`)
 - Used: ~19,800 credits (investigation + pulls)
 - Remaining: ~177 credits (effectively exhausted)
 - Each historical event odds call: 1 credit
@@ -72,14 +72,14 @@ n_books_with_ht     - Number of bookmakers with H1 data
 ### Available Events Discovered
 - 4,816 unique events from target leagues, 2023-09 onwards
 - 7,311 total events from target leagues (all dates in h2h dataset)
-- Only ~141/4,816 had h2h_h1 data available (3% hit rate due to Pinnacle coverage gaps)
+- 798 of the 884 processed events had h2h_h1 data (141 from 2023-24, 657 from 2025-26)
 
 ---
 
 ## Extending the Dataset
 
 ### Option 1: Buy More API Credits
-The Odds API paid plan allows more credits. With 4,816 pending events and ~3% hit rate, need ~5,000 credits minimum to get ~150 more events.
+The Odds API paid plan allows more credits. Each historical event call costs 1 credit. 798 of the 884 processed events returned a half-time price.
 
 ### Option 2: OddsPortal Scraping
 OddsPortal has historical HT odds going back to 2010+. Requires browser automation (Playwright/Selenium). The `browser` tool in OpenClaw can be used when available.
@@ -91,7 +91,7 @@ https://www.oddsportal.com/football/england/premier-league/results/
 ```
 
 ### Option 3: Use FT Draw Odds as Proxy
-The existing model uses `multi_book_features.parquet` (FT draw odds). The correlation between FT and HT draw probability is strong (both reflect team balance). A calibration model trained on the 141 real HT observations can convert FT odds to HT odds.
+The existing model uses `multi_book_features.parquet` (FT draw odds). The correlation between FT and HT draw probability is strong (both reflect team balance). A calibration model trained on the 798 real HT observations can convert FT odds to HT odds.
 
 ### Merge with Match Data
 To join `ht_draw_odds.csv` with `data/raw_all/` match data:
