@@ -23,4 +23,4 @@ Never place a bet, use an account, or infer a past price from current odds.
 5. State the decision first. Give the direct probability, gross break-even threshold, source and time.
    Include any change in percentage points. Mention missing evidence and any facts without a later price.
    Keep the research blend and individual estimates separate. Never add an AI adjustment or claim news caused a move.
-   If validation fails, give no forecast. No current rule qualifies for a real bet.
+   If validation fails, give no forecast. For a real-money recommendation on today's fixture, use the daily review in [SKILL.md](SKILL.md).

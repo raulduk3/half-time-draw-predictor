@@ -38,9 +38,13 @@ Only the agent can reject a selection. It cannot add a bet or change its price.
 The skill gives the JSON formats for `--review`, `--pending` and `--settle`.
 The skill leads with each half-time draw pick, the price, kickoff and reason.
 The daily scan and `--review` return `picks` and `passes`. The review response covers only the submitted decisions.
-Only a reviewed keep qualifies as a `PAPER BET`. A new bookmaker, price or kickoff removes the current pick.
-The original decision stays in the trial. If no pick qualifies, the skill explains the closest exclusions.
-No timely review means the agent keeps the original paper selection. The review window ends after 15 minutes or at kickoff, whichever comes first.
+The daily skill returns `BET` for a real-money recommendation or `NO BET` if no match qualifies.
+Stage 3 A must clear the break-even probability for an eligible single. The agent must explicitly keep it and explain why.
+The skill checks the offer again after a new keep. A new bookmaker, price or kickoff removes the current pick.
+The review window ends after 15 minutes or at kickoff, whichever comes first. Earlier paper reviews cannot trigger a real-money recommendation.
+The skill cannot place a bet. No test has established a profit. If the quoted single is unavailable, pass.
+
+The trial still measures hypothetical returns. It counts a missed review as a keep only for the paper comparison.
 The second command compares the paper records. It never trains a model.
 
 The tool keeps forecasts, reviews and final results in separate folders under `data/processed/daily_trial/`.
@@ -65,7 +69,8 @@ The separate [blind pilot](docs/EVALUATION.md#blind-review-of-stage-3-a) uses it
 
 ## One pre-match check
 
-Ask an agent to use [half-time-check](.agents/skills/half-time-check/SKILL.md) for one fixture. The command returns JSON. It cannot place a bet. The decision stays at `NO BET` because the weighted forecast lost accuracy against direct half-time prices.
+For a bet on one of today's fixtures, ask [half-time-check](.agents/skills/half-time-check/SKILL.md) for the daily decision on that match.
+The standalone diagnostic command returns JSON. Its weighted forecast lost accuracy against direct half-time prices and cannot trigger a bet.
 
 Run these examples from the project root. Only the first command is offline. Event availability changes.
 

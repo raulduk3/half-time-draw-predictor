@@ -1,4 +1,4 @@
 interface:
   display_name: "Half-time draw check"
-  short_description: "Show today's half-time draw picks and why"
-  default_prompt: "Use $half-time-check to show today's half-time draw picks, odds and reasons. If none qualify, tell me why."
+  short_description: "Recommend half-time draw bets or explain why to pass"
+  default_prompt: "Use $half-time-check to tell me which games to bet real money on today for a half-time draw and why. Give odds and kickoff times. Say NO BET if none qualify."
