@@ -130,6 +130,9 @@ def main():
     mode.add_argument("--kalshi", metavar="TICKER", help="Get public exchange asks")
     mode.add_argument("--fpl", type=int, metavar="ID", help="Get Premier League team news")
     mode.add_argument("--today", action="store_true", help="Rank today's upcoming fixtures for paper review")
+    mode.add_argument("--lineups", action="store_true", help="Check singles in the hour before kickoff")
+    mode.add_argument("--lineup-review", action="store_true", help="Check lineup decisions from JSON and refresh prices")
+    parser.add_argument("--reviewer", metavar="PROGRAM", help="Optional executable for one JSON batch per window")
     mode.add_argument("--review", action="store_true", help="Record agent decisions from JSON before kickoff")
     mode.add_argument("--pending", action="store_true", help="List completed fixtures due for a score check")
     mode.add_argument("--settle", action="store_true", help="Attach final half-time scores from JSON")
@@ -137,9 +140,17 @@ def main():
     parser.add_argument("--zone", default="America/Chicago", help="Local time zone for --today")
     parser.add_argument("--with-quotes", action="store_true", help="Pair --fpl with JSON on stdin")
     args = parser.parse_args()
+    if args.reviewer and not args.lineups:
+        parser.error("--reviewer requires --lineups")
     if args.with_quotes and args.fpl is None:
         parser.error("--with-quotes requires --fpl")
     try:
+        if args.lineups or args.lineup_review:
+            from src import lineups
+            result = (lineups.review(json.load(sys.stdin), args.zone) if args.lineup_review
+                      else lineups.scan(args.zone, args.reviewer))
+            print(json.dumps(result, allow_nan=False))
+            return 0
         if args.today or args.review or args.pending or args.settle or args.report:
             from src.daily import run
             print(json.dumps(run(args), allow_nan=False))
@@ -183,7 +194,7 @@ def main():
         result["models"] = panel
         result["decision"] = model_panel.decision(panel, price)
         print(json.dumps(result, allow_nan=False))
-    except (ValueError, KeyError, TypeError, OverflowError, AttributeError, OSError) as error:
+    except (ValueError, KeyError, TypeError, OverflowError, AttributeError, OSError, ImportError) as error:
         print(json.dumps({"error": str(error), "recommendation": "NO BET"}), file=sys.stderr)
         return 2
     return 0
