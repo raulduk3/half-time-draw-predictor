@@ -36,18 +36,6 @@ def card(game, news, now):
     panel = model_panel.diagnostic(result, availability=news["availability"] if news else None,
                                    history_end=trial.START)
     name = game["fixture"]
-    league, teams, day = name.split(" | ")
-    if league in {*model_panel.LEAGUES, "E1", "N1"}:
-        try:
-            from src.half_models import reference
-            model = reference(league)
-            home, away = teams.split(" v ")
-            estimates = model.predict(league, home, away, day)
-            panel["probabilities"].update(estimates)
-            panel["notes"].append(f"External methods use history through {model.last.date()}."
-                                  if estimates else "No verified venue history for both clubs.")
-        except (ValueError, OSError, RuntimeWarning, ImportError) as exc:
-            panel["notes"].append(f"External methods unavailable: {exc}")
     values = trial.baseline(quote["ht_1x2"], quote["ft_1x2"])
     if restriction:
         values["selected"] = False

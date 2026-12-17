@@ -1,0 +1,5 @@
+# Keep the exact bytes used by the runtime checksums on every platform.
+models/v4/** -text
+data/processed/mega_dataset_v2.parquet -text
+src/frozen/** -text
+src/team_parameters.json -text

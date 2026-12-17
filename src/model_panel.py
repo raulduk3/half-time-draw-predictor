@@ -7,6 +7,14 @@ from pathlib import Path
 from src.prematch import instant
 
 PARAMETERS = json.loads(Path(__file__).with_name("team_parameters.json").read_text())
+# SHA-256 from the original validation selection, independent of the private experiment folder.
+FROZEN = Path(__file__).with_name("frozen")
+DIGESTS = {
+    "A": "e97194f9c2d0b4c2e220f6a1e2cc468dba9203b87738586d821d52aabf1896eb",
+    "B": "392adcb260dc34fcc1f9323b11bf96af27d3b9b6a2f5c5de8a0688bda1bbdf08",
+    "C": "028988b3d2ff3379877d7f8d440013267f45cef8c759d054f740df810bd3a72e",
+    "D": "ba33d8defac3f62c2809e92a7470904aab6969e7d3ff02a8b02f3a5e7df6cbc8",
+}
 LEAGUES = {"E0", "F1", "I1", "SP1", "D1"}
 
 
@@ -33,16 +41,18 @@ def stage_three(teams, prices, date):
                        columns=experiments.KEY + experiments.PRICES)
     prior = history(False)
     features = candidates.features(row, prior[prior.Date < VALIDATION])
-    models = experiments.frozen_models()
+    models = {name: experiments.load_model(name, digest, FROZEN)
+              for name, digest in DIGESTS.items()}
     return {key: float(model.predict_proba(features)[0]) for key, model in models.items()}
 
 
-def legacy(teams, prices, cutoff, history_end=None):
+def legacy(teams, prices, cutoff, history_end=None, *, bundled=False):
     import pandas as pd
     from src.predict_v4 import V4Predictor
 
     league, home, away = teams
-    model = V4Predictor.load()
+    from src.history import BUNDLED
+    model = V4Predictor.load(mega_path=BUNDLED if bundled else None)
     day = pd.Timestamp(cutoff.date())
     if history_end is not None:
         day = min(day, pd.Timestamp(history_end.date()))
@@ -55,7 +65,27 @@ def legacy(teams, prices, cutoff, history_end=None):
     return {"V4_A": pred["model_a_prob"], "V4_B": pred["model_b_prob"]}
 
 
-def diagnostic(result, *, replay=False, availability=None, history_end=None):
+def venue_estimates(result, panel):
+    parts = result["fixture"].split(" | ")
+    if len(parts) != 3:
+        return
+    league, teams, day = parts
+    if day != str(instant(result["kickoff"]).date()):
+        return
+    if league in {*LEAGUES, "E1", "N1"}:
+        try:
+            from src.half_models import reference
+            model = reference(league)
+            home, away = teams.split(" v ")
+            estimates = model.predict(league, home, away, day)
+            panel["probabilities"].update(estimates)
+            panel["notes"].append(f"External methods use history through {model.last.date()}."
+                                  if estimates else "No verified venue history for both clubs.")
+        except (ValueError, OSError, RuntimeWarning, ImportError) as exc:
+            panel["notes"].append(f"External methods unavailable: {exc}")
+
+
+def diagnostic(result, *, replay=False, availability=None, history_end=None, bundled=False):
     """Keep the historical replay independent of local live models and current feeds."""
     p = result["ht_draw"]
     values = {"market": p}
@@ -68,6 +98,7 @@ def diagnostic(result, *, replay=False, availability=None, history_end=None):
         return panel
     teams = identify(result)
     if not teams:
+        venue_estimates(result, panel)
         notes.append("No supported fixture identity for team models.")
         return panel
 
@@ -100,8 +131,8 @@ def diagnostic(result, *, replay=False, availability=None, history_end=None):
     for name, run, time in (("Stage 3", stage_three, instant(result["kickoff"]).date()),
                             ("V4", legacy, cutoff)):
         try:
-            if name == "V4" and history_end is not None:
-                output = legacy(teams, ft, time, history_end)
+            if name == "V4":
+                output = legacy(teams, ft, time, history_end, bundled=bundled)
             else:
                 output = run(teams, ft, time)
             if not all(isfinite(x) and 0 <= x <= 1 for x in output.values()):
@@ -109,6 +140,8 @@ def diagnostic(result, *, replay=False, availability=None, history_end=None):
             values.update(output)
         except (OSError, ImportError, ValueError, KeyError, RuntimeError) as error:
             notes.append(f"{name} unavailable: {error}")
+    if "ht_1x2" in result["quotes"][-1]:
+        venue_estimates(result, panel)
     notes.append("V4 is diagnostic only. Earlier tests found feature and timing discrepancies.")
     return panel
 
