@@ -2,7 +2,8 @@
 
 Estimate the probability that a soccer match will be level at half-time. The predictor compares an estimate from full-time odds with an estimate from team statistics.
 
-The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
+The [evaluation](docs/EVALUATION.md) compares each forecast with the calibrated market on 29,074 matches.
+The [replay report](docs/STAGE3.md) settles hypothetical bets at recorded Pinnacle half-time prices on 723 fixtures.
 
 ## Install the full forecasting system
 
