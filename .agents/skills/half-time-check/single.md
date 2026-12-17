@@ -24,3 +24,17 @@ Never place a bet, use an account, or infer a past price from current odds.
    Include any change in percentage points. Mention missing evidence and any facts without a later price.
    Keep the research blend and individual estimates separate. Never add an AI adjustment or claim news caused a move.
    If validation fails, give no forecast. For a real-money recommendation on today's fixture, use the daily review in [SKILL.md](SKILL.md).
+
+## Optional player simulation
+
+Include `player_stats` in a live single-match snapshot only with verified starter IDs and prior statistics.
+Use the exact `fixture`, a public HTTPS `source`, and ISO timestamps `published_at`, `observed_at` and `through`.
+The first two describe the confirmed lineup. The last identifies the cutoff for statistics on an earlier UTC day.
+Use one `home` and one `away` array. Each must contain eleven starters with distinct string IDs across both teams.
+
+For each starter supply `player_id`, `starts`, `shots`, `xg` and `against`.
+Count prior starts with shot coverage, including starts with no shots.
+Sum the player's shots and expected goals before minute 30. Sum opposing expected goals in the same periods for `against`.
+Do not invent totals or match players by an ambiguous name. If coverage is uncertain, omit the entire object.
+The output includes the exact and simulated probabilities. The fitted blend gave the player estimate zero weight.
+Do not use these diagnostics to add bets.

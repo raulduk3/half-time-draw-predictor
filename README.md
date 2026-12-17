@@ -4,39 +4,60 @@ Estimate the probability that a soccer match will be level at half-time. The pre
 
 The difference between these estimates does not establish a profit. An earlier backtest used full-time draw odds to calculate returns for half-time results. Those returns were invalid.
 
-## Run from any agent
+## Install the full forecasting system
 
-The command reads and writes JSON. It needs Python 3.12, time zone data and access to the public feeds.
-For prices, Stage 3 A and lineup checks, install only the existing HTTP dependency.
-Run these commands at the root of a fresh checkout.
-
-```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install requests==2.32.5
-./half-time --lineups --zone Europe/London
-```
-
-The launcher finds its own folder and uses the adjacent virtual environment.
-You can pass an absolute path from any directory, for example `python "/path to/project/half-time" --today`.
-On Windows use `py -3.12` and `.venv\Scripts\python.exe`. Supply an IANA time zone database if the system lacks one.
-For optional team forecasts and settled trial statistics, use the full [requirements](requirements.txt) and local data.
-Missing optional models appear in `models.notes`. The tool does not retrain them.
-
-To install the command and skill on Linux or macOS, run these commands once.
-Use a directory on your PATH for the command. Skip links that already exist.
+Use Python 3.12 with pip, virtual environments and an IANA time zone database.
+Run this command from the project folder on a new machine.
 
 ```sh
-mkdir -p "$HOME/.local/bin" "$HOME/.agents/skills" "$HOME/.claude/skills"
-ln -s "$PWD/half-time" "$HOME/.local/bin/half-time"
-ln -s "$PWD/.agents/skills/half-time-check" "$HOME/.agents/skills/half-time-check"
-ln -s "$PWD/.agents/skills/half-time-check" "$HOME/.claude/skills/half-time-check"
+python3.12 install.py
 ```
 
+If you received the standalone installer, run `python3.12 half-time.pyz` instead.
+On Windows, use `py -3.12` in place of `python3.12`.
+Install only a copy from a trusted source. The saved models include Python pickle files.
+
+The installer creates a private Python environment, installs the runtime dependencies and checks the model files against their recorded hashes.
+It runs the full offline demo before it installs the command and skills.
+It prints the absolute command path. Use that path if your shell cannot find `half-time`.
+
+```sh
+half-time --demo
+half-time --today
+half-time --lineups --zone Europe/London
+```
+
+The demo uses the saved models with synthetic odds, availability, lineups and player statistics.
+It fixes the match history to the bundled version. It cannot create a pick or a trial entry.
+The live commands require access to free public feeds. No account or AI key is necessary for the Python program.
+The installer does not start a timer or an AI agent.
+
+The full installation includes these forecasts.
+
+- Stage 3 A, B, C and D use their original frozen settings. Model A screens all eligible singles.
+- V4 A and B use the saved estimators and prior match history. V4 remains diagnostic.
+- The panel also supports the calibrated market, venue Poisson and first-half Dixon–Coles estimates.
+- Injury, lineup and joint estimates require verified inputs. The player simulation uses prior player statistics.
+  See [the single-match instructions](.agents/skills/half-time-check/single.md).
+
+The command runs only the models that support the given competition and inputs. Check `models.notes` for exclusions.
+The scoreless study targets 0–0 only. Its research code stays separate from the live draw forecasts.
+The installer omits private bets, local trials and experiment directories. Use the source checkout for historical experiments.
+
+### Connect an agent
+
+The installer places the command in `~/.local/bin` and the runtime in `~/.local/share/half-time-check`.
+It copies the skill to `~/.agents/skills` and `~/.claude/skills`.
 Use `/half-time-check` in [Claude Code](https://code.claude.com/docs/en/skills) or `/skill:half-time-check` in [Pi](https://pi.dev/docs/skills).
-Other agents can read [SKILL.md](.agents/skills/half-time-check/SKILL.md) and call the same command.
-If your client uses a different skill folder, copy the entire `half-time-check` directory there.
-Keep the checkout available. Set `HALF_TIME_HOME` to an absolute, private, writable directory to isolate each user's records.
-It defaults to `data/processed` in the checkout. Use the same location for the scan and review.
+Other agents can read [SKILL.md](.agents/skills/half-time-check/SKILL.md) and call the same JSON command.
+Use `--skills-dir PATH` to replace the default skill folders. Repeat that option for multiple clients.
+
+The installer refuses to replace an existing command, runtime or skill. Use `--home PATH` for a separate installation.
+Set `HALF_TIME_HOME` to a private, writable directory to isolate user records.
+It defaults to `data/processed` in the runtime. Use the same location for the scan and review.
+
+To distribute a standalone copy, run `python3.12 install.py --build half-time.pyz` in the checkout.
+The archive contains the approved runtime files. The recipient needs an internet connection for Python dependencies.
 
 ## Check lineups before kickoff
 

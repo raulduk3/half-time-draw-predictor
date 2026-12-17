@@ -666,3 +666,43 @@ class HistoricalQuoteTests(unittest.TestCase):
         self.assertTrue((np.isfinite(prices) & prices.gt(1)).all().all())
         _evidence(total=n, accepted=len(accepted), rejected=rejected.reason.value_counts().to_dict(),
                   leagues=accepted.league.value_counts().to_dict())
+
+
+class InstalledForecasts(unittest.TestCase):
+    def test_full_panel(self):
+        import install
+        from src import experiments, full_panel, prematch
+        manifest = json.loads((ROOT / install.MANIFEST).read_text())
+        for path in manifest:
+            if not (ROOT / path).is_file():
+                self.skipTest(f"Full panel needs {path}")
+        files = {name for name, _ in install.payload(ROOT)}
+        self.assertFalse(any(name.startswith(("data/bets", "models/experiments", "data/processed/daily_trial",
+                                              "data/processed/current")) for name in files))
+        with patch.object(experiments, "frozen_models", side_effect=AssertionError("private experiment")), \
+                patch.object(experiments, "select", side_effect=AssertionError("new selection")), \
+                patch("src.agent_trial.record", side_effect=AssertionError("paper record")):
+            example = full_panel.demo()
+        self.assertEqual(example["recommendation"], "NO BET")
+        values = example["models"]["probabilities"]
+        self.assertEqual(set(values), full_panel.REQUIRED)
+        self.assertAlmostEqual(values["A"], prematch.candidate_a([2.2, 3.4, 3.6]))
+        self.assertAlmostEqual(values["market"], (1/2.05) / (1/3.1 + 1/2.05 + 1/4.2))
+        self.assertAlmostEqual(example["research_blend"], .4016387342213509 * values["market"]
+                               + .05415257230335276 * values["calibrated"]
+                               + .15445387024483576 * values["A"] + .38975482323046046 * values["B"])
+        stats = dict(fixture=example["fixture"], source="https://example.org/sheet",
+                     published_at="2026-12-17T13:50Z", observed_at="2026-12-17T13:55Z",
+                     through="2026-12-16T21:00Z")
+        for side in ("home", "away"):
+            stats[side] = [dict(player_id=side+str(i), starts=10, shots=3, xg=.35, against=4)
+                           for i in range(11)]
+        result = dict(fixture=example["fixture"], kickoff="2026-12-17T15:00Z",
+                      as_of="2026-12-17T14:00Z", ht_draw=.45)
+        player = full_panel.player_forecast(stats, result)
+        self.assertLess(abs(player["simulated"] - player["exact"]), .015)
+        self.assertEqual(player["player_weight"], 0)
+        for change in [dict(through="2026-12-17T10:00Z"), dict(observed_at="2026-12-17T15:05Z"),
+                       dict(home=stats["away"]), dict(home=stats["home"][:-1])]:
+            with self.assertRaises(ValueError):
+                full_panel.player_forecast(dict(stats, **change), result)

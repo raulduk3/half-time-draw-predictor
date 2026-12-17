@@ -1,0 +1,16 @@
+certifi==2026.1.4
+charset-normalizer==3.4.4
+idna==3.11
+joblib==1.5.3
+lightgbm==4.6.0
+numpy==2.4.2
+pandas==3.0.1
+pyarrow==23.0.1
+python-dateutil==2.9.0.post0
+requests==2.32.5
+scikit-learn==1.8.0
+scipy==1.17.0
+six==1.17.0
+threadpoolctl==3.6.0
+urllib3==2.6.3
+xgboost==3.2.0

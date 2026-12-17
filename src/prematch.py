@@ -129,6 +129,7 @@ def main():
     mode.add_argument("--series", help="List public first-half events, e.g. KXUECL1H")
     mode.add_argument("--kalshi", metavar="TICKER", help="Get public exchange asks")
     mode.add_argument("--fpl", type=int, metavar="ID", help="Get Premier League team news")
+    mode.add_argument("--demo", action="store_true", help="Verify the full panel on a synthetic match offline")
     mode.add_argument("--today", action="store_true", help="Rank today's upcoming fixtures for paper review")
     mode.add_argument("--lineups", action="store_true", help="Check singles in the hour before kickoff")
     mode.add_argument("--lineup-review", action="store_true", help="Check lineup decisions from JSON and refresh prices")
@@ -145,6 +146,10 @@ def main():
     if args.with_quotes and args.fpl is None:
         parser.error("--with-quotes requires --fpl")
     try:
+        if args.demo:
+            from src.full_panel import demo
+            print(json.dumps(demo(), allow_nan=False))
+            return 0
         if args.lineups or args.lineup_review:
             from src import lineups
             result = (lineups.review(json.load(sys.stdin), args.zone) if args.lineup_review
@@ -179,7 +184,13 @@ def main():
         cutoff = instant(args.replay) if args.replay is not None else now
         if cutoff > now:
             raise ValueError("The decision time cannot be in the future")
+        stats = snapshot.pop("player_stats", None)
+        if stats is not None and args.replay is not None:
+            raise ValueError("Player diagnostics are unavailable in historical mode")
         result = assess(snapshot, cutoff)
+        if stats is not None:
+            from src.full_panel import player_forecast
+            result["player_simulation"] = player_forecast(stats, result)
         result["mode"] = "replay" if args.replay is not None else "live"
         if news:
             result["availability"] = news["availability"]
