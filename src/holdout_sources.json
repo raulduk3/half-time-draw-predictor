@@ -1,0 +1,92 @@
+{
+  "english-premier.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295201-english-premier.csv",
+    "sha256": "067a98a8756d3ca270dd6456849d0396140dc49015d2ca55ac66340f260e21fd"
+  },
+  "a-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295261-a-league.csv",
+    "sha256": "b65da0fa6a60e61588c1584eeff042f7463891408ae156abf963d95228fbfc39"
+  },
+  "dutch-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295321-dutch-league.csv",
+    "sha256": "dd1b54c869f8c9c697fe29508a991d4faf6f2f45d48a4ce21453298e0e8cc0e6"
+  },
+  "english-league-champ.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295381-english-league-champ.csv",
+    "sha256": "2fb9a2c9cf2318c58473f0627d416fc4f203267710f4c8141276cb99f605d0ce"
+  },
+  "french-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295442-french-league.csv",
+    "sha256": "233b94c4f4d231a24f41f50a835f37848780342cd1f2e663d7158829cc42bab0"
+  },
+  "german-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295501-german-league.csv",
+    "sha256": "6f3d7e520ba962552d963692ad061fa98398fd7a15cf39a9bfaa676a3ec245c9"
+  },
+  "italian-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295561-italian-league.csv",
+    "sha256": "b089b85821185862fadead531da7dedf837b69ea009dcc8350720b0f0ff24ac7"
+  },
+  "j-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295621-j-league.csv",
+    "sha256": "b8f33563cdc6b47ef49bbe33970a3f3d015e7940f716bfe8698cd23ed8961f9b"
+  },
+  "k-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295681-k-league.csv",
+    "sha256": "4827562f641a341a188efab1bb3a9772727ff0c30719cbcea084479f6dd4b733"
+  },
+  "spanish-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295741-spanish-league.csv",
+    "sha256": "8f40ff44232419e113509982a357210a170013377683a45602a650e693e057bc"
+  },
+  "swedish-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295802-swedish-league.csv",
+    "sha256": "188840d9b8c24f0c35773bcd60d66a4e1bc2bfb947828f7cd75f88d90d470c6f"
+  },
+  "us-soccer-league.csv": {
+    "group": "opening",
+    "url": "https://sgodds.com/downloads/sgodds-1797295861-us-soccer-league.csv",
+    "sha256": "940f4a1339f338682fd3a1dd13c5d1642b01e06bf0e43019e9cd7bac5d9bc8ce"
+  },
+  "Big6_Opening_Closing_Odds.csv": {
+    "group": "movement",
+    "url": "https://huggingface.co/datasets/oliviersportsdata/European-Football-Timestamped-Odds-Pinnacle-Match-Stats/resolve/main/Big6_Opening_Closing_Odds.csv",
+    "sha256": "4ca3a4b6f663a8b69d1d15785b375f2004621c8b8246f0189f263597fe4b08dc"
+  },
+  "Intl_Opening_Closing_Odds.csv": {
+    "group": "movement",
+    "url": "https://huggingface.co/datasets/oliviersportsdata/International-Football-Timestamped-Odds-Pinnacle-Match-Stats/resolve/main/Intl_Opening_Closing_Odds.csv",
+    "sha256": "da9a67bdddc8d5915c3b73f019f7a9dbcd730f0c7eab9fc4a7e2bbc038ee9429"
+  },
+  "OtherEurope_Opening_Closing_Odds.csv": {
+    "group": "movement",
+    "url": "https://huggingface.co/datasets/oliviersportsdata/Other-European-Leagues-Timestamped-Odds-Pinnacle-Match-Stats/resolve/main/OtherEurope_Opening_Closing_Odds.csv",
+    "sha256": "1d1c1002a8f7931b432e1e16a4bc8105e601b2837adf71e1cafe949aedda8876"
+  },
+  "Americas_Opening_Closing_Odds.csv": {
+    "group": "movement",
+    "url": "https://huggingface.co/datasets/oliviersportsdata/Americas-Football-Timestamped-Odds-Pinnacle-Match-Stats/resolve/main/Americas_Opening_Closing_Odds.csv",
+    "sha256": "e5a490b91ecdc14e3e149c4c40e21a3e1271eb25ef24a7aa95c230a242f79269"
+  },
+  "AsiaAfrica_Opening_Closing_Odds.csv": {
+    "group": "movement",
+    "url": "https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats/resolve/main/AsiaAfrica_Opening_Closing_Odds.csv",
+    "sha256": "de37303c9d9db7b24bab350b82b8fb2e2e95dc750023fa30075c02a67fa1f6d3"
+  },
+  "Ultimate_Opening_Closing_Odds.csv": {
+    "group": "movement",
+    "url": "https://huggingface.co/datasets/oliviersportsdata/World-Football-Timestamped-Odds-Pinnacle-Match-Stats/resolve/main/Ultimate_Opening_Closing_Odds.csv",
+    "sha256": "86b42c0b99bb65f5b404e5630f11dacd5733d5753d00ca486a1138bff06de4da"
+  }
+}

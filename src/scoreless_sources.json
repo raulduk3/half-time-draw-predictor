@@ -1,0 +1,251 @@
+{
+  "prices": [
+    {
+      "name": "england_2021-2022.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/england_2021-2022.csv",
+      "sha256": "19d4f361cec212fb34ff4a0596c751c52d7c01cf5bf319b1f9228def1b46e55e",
+      "rows": 2051
+    },
+    {
+      "name": "england_2022-2023.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/england_2022-2023.csv",
+      "sha256": "af40dc535fa0de39b297d2af74db916f7ebf3c39c6290797c14eaa9153f8e90f",
+      "rows": 2051
+    },
+    {
+      "name": "england_2023-2024.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/england_2023-2024.csv",
+      "sha256": "3ff395faf9bc76e0dd33b1fbfdd512581713137531ca13ef7979b32f80235605",
+      "rows": 2051
+    },
+    {
+      "name": "england_2024-2025.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/england_2024-2025.csv",
+      "sha256": "5950bcf9315922691c2401e03ffd2deee86c5b32558d9b597e626e9a052d264e",
+      "rows": 2051
+    },
+    {
+      "name": "england_2025-2026.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/england_2025-2026.csv",
+      "sha256": "409dbce70c7fbf2bc340443e4d0c070caf27cee21f6ef43587c77b65f079a4c4",
+      "rows": 1274
+    },
+    {
+      "name": "france_2021-2022.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/france_2021-2022.csv",
+      "sha256": "9218bac55d13bf87740bbd39865f6677b8a8be568dc92f7e9b76d9a4c1bf2c41",
+      "rows": 1072
+    },
+    {
+      "name": "france_2022-2023.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/france_2022-2023.csv",
+      "sha256": "ab99a1127a4933b7dbfbe20556a1c5ea4e0634438ad15143cf1bf336e21dcedf",
+      "rows": 1066
+    },
+    {
+      "name": "france_2023-2024.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/france_2023-2024.csv",
+      "sha256": "4cad9fc16ba09f55ad8ca6429cdb5af21160a14ae2983371a481005dae097ae6",
+      "rows": 996
+    },
+    {
+      "name": "france_2024-2025.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/france_2024-2025.csv",
+      "sha256": "4801e050df95ff2dd60f320333224d8ee32074ddfea4f08ff802f785622fca69",
+      "rows": 890
+    },
+    {
+      "name": "france_2025-2026.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/france_2025-2026.csv",
+      "sha256": "6b0db54b767838a13bd6a625fee0d75b027a064a8805b8bcbdb31a2a18a9d9b3",
+      "rows": 520
+    },
+    {
+      "name": "germany_2021-2022.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/germany_2021-2022.csv",
+      "sha256": "0eda3c550c4fa6a7c603591511b487e4c40cb1f4aa622a961cba281bca250fef",
+      "rows": 989
+    },
+    {
+      "name": "germany_2022-2023.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/germany_2022-2023.csv",
+      "sha256": "0c15c5ce4451305fd48cf41ccb595502c4e2697504d7d1f7b6ba0bc693e2691b",
+      "rows": 996
+    },
+    {
+      "name": "germany_2023-2024.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/germany_2023-2024.csv",
+      "sha256": "0590704fb5b34ca16d27968c2a3f11fe94f8d1dc9172986133aee6dce6cb5e58",
+      "rows": 996
+    },
+    {
+      "name": "germany_2024-2025.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/germany_2024-2025.csv",
+      "sha256": "743a13a0c810a357530b14db2c65684d316f02809497423b2995c7b7e33dd5ef",
+      "rows": 996
+    },
+    {
+      "name": "germany_2025-2026.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/germany_2025-2026.csv",
+      "sha256": "9eaefe58a7b3f29b2a086e0930bee7d17d7ff61f3dbcf3c756d1c4bf2467450d",
+      "rows": 579
+    },
+    {
+      "name": "italy_2021-2022.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/italy_2021-2022.csv",
+      "sha256": "b1271029f4ce2ba88d065a12d29fa0f17980aac781b2a8d564cc42b9d45e16fa",
+      "rows": 1009
+    },
+    {
+      "name": "italy_2022-2023.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/italy_2022-2023.csv",
+      "sha256": "ec6741c32474c3bfd11c0964bd7739db9d5d507a903e47acd15651b4ec7168b2",
+      "rows": 1911
+    },
+    {
+      "name": "italy_2023-2024.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/italy_2023-2024.csv",
+      "sha256": "94dc0755ff14c6ab5eeb05accefb9069bae4cfd70a0394fddf41420c6b7a43fe",
+      "rows": 1910
+    },
+    {
+      "name": "italy_2024-2025.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/italy_2024-2025.csv",
+      "sha256": "0d5a51c590ec2d45cf29f1135d64d5a1f730d5bc6d9dc624aa3565ec36214d1f",
+      "rows": 1892
+    },
+    {
+      "name": "italy_2025-2026.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/italy_2025-2026.csv",
+      "sha256": "91793b10a88f6d8d11271b7908559f60c00257f421e5af8ef13d3d512b0bea06",
+      "rows": 1160
+    },
+    {
+      "name": "spain_2022-2023.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/spain_2022-2023.csv",
+      "sha256": "85075f864e10c47cf583b91554f05ee8efe61f58ed2f5d056ef7992bf5753542",
+      "rows": 1608
+    },
+    {
+      "name": "spain_2023-2024.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/spain_2023-2024.csv",
+      "sha256": "21cc920199334d260a11724618b27ef7d92baa6fe34013498917dd869ee5c409",
+      "rows": 1608
+    },
+    {
+      "name": "spain_2024-2025.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/spain_2024-2025.csv",
+      "sha256": "1e7ac7e06ffe57518a0c5ba8deab8e0bd392f6c866523a357b9c82e6007e17b2",
+      "rows": 1608
+    },
+    {
+      "name": "spain_2025-2026.csv",
+      "url": "https://raw.githubusercontent.com/santos-guidev/Dados_Futebol/4440cb0dd959fe6f2961ccdb23d83e92c1a62c2c/WebScraping_FlashScore/WebScraping_FlashScore/dataframes_jogos_passados/spain_2025-2026.csv",
+      "sha256": "3eb0605a0596670af53752cc2032a7c2dc75934c5ec383d256bc2524eaaaab74",
+      "rows": 882
+    }
+  ],
+  "aliases": {
+    "D1": {
+      "Arminia Bielefeld": "Bielefeld",
+      "B. Monchengladbach": "M'gladbach",
+      "Bayer Leverkusen": "Leverkusen",
+      "Eintracht Frankfurt": "Ein Frankfurt",
+      "Hamburger SV": "Hamburg",
+      "Hertha Berlin": "Hertha",
+      "Schalke": "Schalke 04",
+      "St. Pauli": "St Pauli"
+    },
+    "D2": {
+      "Arminia Bielefeld": "Bielefeld",
+      "Aue": "Erzgebirge Aue",
+      "Dusseldorf": "Fortuna Dusseldorf",
+      "Hamburger SV": "Hamburg",
+      "Hertha Berlin": "Hertha",
+      "Karlsruher SC": "Karlsruhe",
+      "Preussen Munster": "Preußen Münster",
+      "SG Dynamo Dresden": "Dresden",
+      "Schalke": "Schalke 04",
+      "St. Pauli": "St Pauli",
+      "VfL Osnabruck": "Osnabruck"
+    },
+    "E0": {
+      "Manchester City": "Man City",
+      "Manchester Utd": "Man United",
+      "Nottingham": "Nott'm Forest",
+      "Sheffield Utd": "Sheffield United"
+    },
+    "E1": {
+      "Nottingham": "Nott'm Forest",
+      "Oxford Utd": "Oxford",
+      "Peterborough": "Peterboro",
+      "Sheffield Utd": "Sheffield United",
+      "Sheffield Wed": "Sheffield Weds"
+    },
+    "E2": {
+      "Bradford City": "Bradford",
+      "Bristol Rovers": "Bristol Rvs",
+      "Cambridge Utd": "Cambridge",
+      "Crawley": "Crawley Town",
+      "Fleetwood": "Fleetwood Town",
+      "MK Dons": "Milton Keynes Dons",
+      "Oxford Utd": "Oxford",
+      "Peterborough": "Peterboro",
+      "Sheffield Wed": "Sheffield Weds",
+      "Stockport County": "Stockport"
+    },
+    "E3": {
+      "Bradford City": "Bradford",
+      "Bristol Rovers": "Bristol Rvs",
+      "Cambridge Utd": "Cambridge",
+      "Crawley": "Crawley Town",
+      "Fleetwood": "Fleetwood Town",
+      "MK Dons": "Milton Keynes Dons",
+      "Newport": "Newport County",
+      "Notts Co": "Notts County",
+      "Stockport County": "Stockport"
+    },
+    "F1": {
+      "AC Ajaccio": "Ajaccio",
+      "PSG": "Paris SG"
+    },
+    "F2": {
+      "AC Ajaccio": "Ajaccio"
+    },
+    "I1": {
+      "AC Milan": "Milan",
+      "AS Roma": "Roma"
+    },
+    "I2": {
+      "Entella": "Virtus Entella",
+      "L.R. Vicenza": "Vicenza"
+    },
+    "SP1": {
+      "Atl. Madrid": "Ath Madrid",
+      "Cadiz CF": "Cadiz",
+      "Celta Vigo": "Celta",
+      "Espanyol": "Espanol",
+      "Granada CF": "Granada",
+      "Rayo Vallecano": "Vallecano",
+      "Real Sociedad": "Sociedad"
+    },
+    "SP2": {
+      "Burgos CF": "Burgos",
+      "Cadiz CF": "Cadiz",
+      "Dep. La Coruna": "La Coruna",
+      "Espanyol": "Espanol",
+      "FC Cartagena SAD": "Cartagena",
+      "Gijon": "Sp Gijon",
+      "Granada CF": "Granada",
+      "Racing Club Ferrol": "Ferrol",
+      "Racing Santander": "Santander",
+      "Real Sociedad B": "Sociedad B",
+      "UD Ibiza": "Ibiza"
+    }
+  },
+  "shots": {
+    "url": "https://raw.githubusercontent.com/ShivamSingh-36/Goals-by-Game-State/420849f12dc30ddb967b8fe9412ed8bb55a83450/Final.zip",
+    "sha256": "05348948f980518733ae77e96822de4fa696a0f32ed5f9c9861d01a8d87c9ad5"
+  },
+  "statsbomb": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb"
+}

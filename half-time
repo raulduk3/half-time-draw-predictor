@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Run the local checkout from any directory. Prefer its own Python environment."""
+
+import os
+from pathlib import Path
+import sys
+
+
+root = Path(__file__).resolve().parent
+venv = root / ".venv"
+python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+if not python.is_file():
+    python = Path(sys.executable)
+args = sys.argv[1:] or ["--today"]
+if args[0] == "--single":
+    args.pop(0)
+if "--reviewer" in args and args.index("--reviewer") + 1 < len(args):
+    index = args.index("--reviewer") + 1
+    args[index] = str(Path(args[index]).expanduser().absolute())
+if os.environ.get("HALF_TIME_HOME"):
+    os.environ["HALF_TIME_HOME"] = str(Path(os.environ["HALF_TIME_HOME"]).expanduser().absolute())
+if sys.platform == "darwin":
+    omp = venv / "lib/python3.12/site-packages/sklearn/.dylibs"
+    if (omp / "libomp.dylib").is_file():
+        previous = os.environ.get("DYLD_FALLBACK_LIBRARY_PATH")
+        os.environ["DYLD_FALLBACK_LIBRARY_PATH"] = str(omp) + (":" + previous if previous else "")
+os.chdir(root)
+os.execv(str(python), [str(python), "-m", "src.prematch", *args])

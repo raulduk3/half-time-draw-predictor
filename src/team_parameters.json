@@ -1,0 +1,112 @@
+{
+  "all": {
+    "calibrated": {
+      "columns": [
+        "market_logit"
+      ],
+      "C": 1.0,
+      "coef": [
+        1.086830955279211
+      ],
+      "intercept": -0.02658256302597467,
+      "validation_brier": 0.2380697350616375
+    },
+    "lineup": {
+      "columns": [
+        "market_logit",
+        "absent_attack",
+        "absent_defence",
+        "absent_other",
+        "imbalance"
+      ],
+      "C": 1.0,
+      "coef": [
+        1.0909325808583497,
+        -0.014084650772635356,
+        0.0072252628849840145,
+        -0.03273960187306612,
+        0.014375509107983351
+      ],
+      "intercept": -0.019780267075761748,
+      "validation_brier": 0.23816050968633698
+    }
+  },
+  "england": {
+    "calibrated": {
+      "columns": [
+        "market_logit"
+      ],
+      "C": 1.0,
+      "coef": [
+        0.854461680414998
+      ],
+      "intercept": -0.08977926630950056,
+      "validation_brier": 0.23669438991879208
+    },
+    "lineup": {
+      "columns": [
+        "market_logit",
+        "absent_attack",
+        "absent_defence",
+        "absent_other",
+        "imbalance"
+      ],
+      "C": 0.1,
+      "coef": [
+        0.8593828530935138,
+        -0.04907827699071874,
+        0.047873857156679016,
+        -0.08433205787936539,
+        0.0649487167714454
+      ],
+      "intercept": -0.15103030735401163,
+      "validation_brier": 0.2369185731109641
+    },
+    "injuries": {
+      "columns": [
+        "market_logit",
+        "injured",
+        "doubtful"
+      ],
+      "C": 1.0,
+      "coef": [
+        0.9038318833804855,
+        0.04850283775893771,
+        0.03516577580619044
+      ],
+      "intercept": -0.4396785044400791,
+      "validation_brier": 0.2357526688163752
+    },
+    "joint": {
+      "columns": [
+        "market_logit",
+        "absent_attack",
+        "absent_defence",
+        "absent_other",
+        "imbalance",
+        "injured",
+        "doubtful"
+      ],
+      "C": 1.0,
+      "coef": [
+        0.9527694957190417,
+        -0.05382030323087342,
+        0.04034471182950305,
+        -0.09881055170511086,
+        0.06543550020857734,
+        0.04686939225822108,
+        0.032151267295109136
+      ],
+      "intercept": -0.4412996106728748,
+      "validation_brier": 0.2354993901782295
+    }
+  },
+  "weights": {
+    "market": 0.4016387342213509,
+    "calibrated": 0.05415257230335276,
+    "A": 0.15445387024483576,
+    "B": 0.38975482323046046,
+    "C": 0.0,
+    "D": 0.0
+  }
+}

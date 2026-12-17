@@ -38,10 +38,8 @@ import matplotlib.pyplot as plt
 import lightgbm as lgb
 import xgboost as xgb
 import optuna
-from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score, brier_score_loss, roc_curve
-from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import roc_auc_score, roc_curve
+
 
 warnings.filterwarnings("ignore")
 optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -49,7 +47,7 @@ np.random.seed(42)
 
 sys.path.insert(0, ".")
 
-from src.features import XG_ROLLING_FEATURES
+from src import v4_steps as steps
 from src.history import dataset_path
 
 
@@ -72,32 +70,10 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-TARGET    = "y_ht_draw"
+TARGET = steps.TARGET
 TODAY     = pd.Timestamp.today().normalize()
 
-MODEL_A_FEATURES = [
-    "log_home_win_odds", "log_draw_odds", "log_away_win_odds",
-    # Pinnacle log-odds (sharpest book, lowest vig)
-    "log_ps_home", "log_ps_draw", "log_ps_away",
-    # Market average log-odds (consensus across books)
-    "log_avg_home", "log_avg_draw", "log_avg_away",
-    # Multi-book disagreement signal
-    "odds_spread_draw",
-]
-ODDS_KEYWORDS    = ["odds", "PSC", "MaxC", "AvgC", "BFEC", "log_ps_", "log_avg_", "odds_spread"]
-# Raw odds columns to exclude from Model B candidate features
-RAW_ODDS_COLS    = {
-    "B365H", "B365D", "B365A", "PSH", "PSD", "PSA",
-    "MaxH", "MaxD", "MaxA", "AvgH", "AvgD", "AvgA",
-    "BWH", "BWD", "BWA", "IWH", "IWD", "IWA", "WHH", "WHD", "WHA",
-}
-EXCLUDE_COLS     = {
-    "Date", "HomeTeam", "AwayTeam", "HTHG", "HTAG", "FTHG", "FTAG",
-    "HS", "AS", "HST", "AST", "HC", "AC", "HF", "AF", "HY", "AY", "HR", "AR",
-    "league", "season", "country", "league_tier", "league_name",
-    TARGET, "ft_only", "Referee",
-} | RAW_ODDS_COLS
-COVERAGE_THRESHOLD = 0.55
+MODEL_A_FEATURES = steps.MODEL_A_FEATURES
 
 # ── Banner ─────────────────────────────────────────────────────────────────────
 print("=" * 72)
@@ -109,10 +85,7 @@ print("=" * 72)
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[1] Loading data...")
 df = pd.read_parquet(DATA_PATH)
-df = df[df["Date"] <= TODAY].copy()
-df = df.dropna(subset=[TARGET, "B365H", "B365D", "B365A"]).copy()
-df = df[~df["ft_only"].astype(str).isin(["True", "1"])].copy()   # Only rows with actual HT data
-df = df.sort_values("Date").reset_index(drop=True)
+df = steps.clean_training_rows(df, TODAY)
 
 print(f"    Shape: {df.shape}   HT draw rate: {df[TARGET].mean():.1%}")
 print(f"    Date range: {df['Date'].min().date()} → {df['Date'].max().date()}")
@@ -120,27 +93,7 @@ print(f"    Leagues: {df['league'].nunique() if 'league' in df.columns else 'N/A
 
 # Engineer Model A features from multiple bookmakers
 print("\n[1b] Engineering multi-bookmaker features...")
-# B365 log-odds (always available)
-for col, src in [("log_home_win_odds", "B365H"), ("log_draw_odds", "B365D"), ("log_away_win_odds", "B365A")]:
-    if col not in df.columns and src in df.columns:
-        df[col] = np.log(df[src].clip(lower=1.01))
-
-# Pinnacle log-odds
-for col, src in [("log_ps_home", "PSH"), ("log_ps_draw", "PSD"), ("log_ps_away", "PSA")]:
-    if src in df.columns:
-        df[col] = np.log(df[src].clip(lower=1.01))
-
-# Market average log-odds
-for col, src in [("log_avg_home", "AvgH"), ("log_avg_draw", "AvgD"), ("log_avg_away", "AvgA")]:
-    if src in df.columns:
-        df[col] = np.log(df[src].clip(lower=1.01))
-
-# Multi-book disagreement: spread between max and min draw odds across available books
-draw_cols = [c for c in ["B365D", "PSD", "BWD", "IWD", "WHD"] if c in df.columns]
-if len(draw_cols) >= 2:
-    draw_matrix = df[draw_cols]
-    df["odds_spread_draw"] = draw_matrix.max(axis=1) - draw_matrix.min(axis=1)
-    print(f"    odds_spread_draw: computed from {len(draw_cols)} books ({draw_cols})")
+df = steps.engineer_market_features(df)
 
 # Report coverage
 for f in MODEL_A_FEATURES:
@@ -155,34 +108,14 @@ for f in MODEL_A_FEATURES:
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[2] Classifying features...")
 
-candidate_cols = [c for c in df.columns if c not in EXCLUDE_COLS]
-coverage       = {c: df[c].notna().mean() for c in candidate_cols}
-odds_features  = [c for c in candidate_cols if any(k in c for k in ODDS_KEYWORDS)]
-non_odds_cands = [c for c in candidate_cols if c not in odds_features]
-model_b_base   = [c for c in non_odds_cands if coverage.get(c, 0) >= COVERAGE_THRESHOLD]
-
-print(f"    Candidate columns: {len(candidate_cols)}")
-print(f"    Odds features: {len(odds_features)}")
-print(f"    Model B base features: {len(model_b_base)} (coverage ≥ {COVERAGE_THRESHOLD:.0%})")
-
-# VALIDATION 2: Leakage check
-print("\n  ── VALIDATION 2: Leakage check (no odds in Model B) ──")
-for f in model_b_base:
-    if any(k in f for k in ODDS_KEYWORDS):
-        raise ValueError(f"ODDS LEAK DETECTED in Model B: '{f}'")
-print(f"  ✓ PASS: All {len(model_b_base)} Model B features verified odds-free")
+model_b_base = steps.select_model_b_features(df)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. TEMPORAL SPLIT 70 / 15 / 15
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[3] Temporal split 70/15/15...")
 n = len(df)
-t = int(n * 0.70)
-v = int(n * 0.85)
-
-train_df = df.iloc[:t].copy()
-val_df   = df.iloc[t:v].copy()
-test_df  = df.iloc[v:].copy()
+train_df, val_df, test_df = steps.split_rows(df)
 
 print(f"    Train: {len(train_df):,}  {train_df['Date'].min().date()} → {train_df['Date'].max().date()}")
 print(f"    Val:   {len(val_df):,}  {val_df['Date'].min().date()} → {val_df['Date'].max().date()}")
@@ -209,144 +142,27 @@ for split, rate in draw_rates.items():
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[4] Tuning hyperparameters and fitting sub-models on training data only...")
 
-from src.dixon_coles import DixonColesEnsemble
-from src.elo import EloRatingSystem, tune_k_factor
-from src.referee_model import RefereeModel
+
 
 # ── 4a. Tune Elo K-factor ────────────────────────────────────────────────────
-print("\n  [4a] Tuning Elo K-factor (replay_and_predict, no look-ahead)...")
-k_res  = tune_k_factor(train_df, k_values=[8, 12, 16, 20, 24, 32, 40],
-                        train_frac=0.70, val_frac=0.30)
-best_k = int(k_res["best_k"])
-print(f"    → Using K = {best_k}")
+k_res, best_k = steps.tune_elo(train_df)
+best_xi = steps.tune_decay(train_df)
 
-# ── 4b. Tune Dixon-Coles xi ──────────────────────────────────────────────────
-print("\n  [4b] Tuning Dixon-Coles xi on inner train split...")
-XI_CANDIDATES = [0.001, 0.002, 0.003, 0.005, 0.007]
-
-# Inner split: first 70% of train for xi fitting, last 30% for xi evaluation
-n_xi_tr  = int(len(train_df) * 0.70)
-xi_tr_df = train_df.iloc[:n_xi_tr].copy()
-xi_va_df = train_df.iloc[n_xi_tr:].copy()
-xi_y_va  = (xi_va_df["HTHG"] == xi_va_df["HTAG"]).astype(float).values
-
-best_xi, best_xi_auc = XI_CANDIDATES[1], 0.0  # default 0.002
-for xi in XI_CANDIDATES:
-    dc_xi = DixonColesEnsemble(xi=xi)
-    dc_xi.fit(xi_tr_df, ft_only_leagues=["USA_MLS", "MEX_LigaMX"])
-    xi_preds = dc_xi.predict_draw(xi_va_df)
-    valid_xi = np.isfinite(xi_preds) & (xi_preds > 0)
-    if valid_xi.sum() > 10 and len(set(xi_y_va[valid_xi])) > 1:
-        xi_auc = roc_auc_score(xi_y_va[valid_xi], xi_preds[valid_xi])
-    else:
-        xi_auc = 0.0
-    print(f"    xi={xi:.3f} → val AUC = {xi_auc:.4f}")
-    if xi_auc > best_xi_auc:
-        best_xi_auc = xi_auc
-        best_xi     = xi
-print(f"    → Using xi = {best_xi}")
-del dc_xi  # free memory
-
-# ── 4c. Leakage-free DC training features (Option A) ─────────────────────────
-# Fit on first 60% of train, predict last 40% → no look-ahead for those rows.
-# First 60%: use per-league draw rate (safest non-leaky estimate for those rows).
-print("\n  [4c] Building leakage-free DC training features (60/40 split)...")
-n_dc_split     = int(len(train_df) * 0.60)
-dc_early_tr    = train_df.iloc[:n_dc_split].copy()
-dc_early_hold  = train_df.iloc[n_dc_split:].copy()
-
-dc_early = DixonColesEnsemble(xi=best_xi)
-dc_early.fit(dc_early_tr, ft_only_leagues=["USA_MLS", "MEX_LigaMX"])
-
-train_dc_preds = np.zeros(len(train_df))
-# First 60%: use the league-specific draw rate from dc_early (no prediction possible)
-for i in range(n_dc_split):
-    row    = train_df.iloc[i]
-    league = row.get("league", None)
-    if league and league in dc_early.league_models_:
-        train_dc_preds[i] = dc_early.league_models_[league].train_draw_rate_
-    else:
-        train_dc_preds[i] = dc_early.global_draw_rate_
-# Last 40%: actual DC predictions (leakage-free since dc_early was fit on first 60%)
-holdout_dc = dc_early.predict_draw(dc_early_hold)
-train_dc_preds[n_dc_split:] = holdout_dc
-train_dc_preds = np.clip(train_dc_preds, 0.01, 0.99)
-del dc_early  # free memory
-
-# ── 4d. Fit final DC on full training data (for val/test predictions) ─────────
-print("\n  [4d] Fitting final DC on full training data...")
-dc = DixonColesEnsemble(xi=best_xi)
-dc.fit(train_df, ft_only_leagues=["USA_MLS", "MEX_LigaMX"])
-print(f"    Dixon-Coles: fitted on {len(train_df):,} training rows  xi={best_xi}")
-
-# ── 4e. Fit Elo + get leakage-free training features ─────────────────────────
-print("\n  [4e] Fitting Elo and building leakage-free training features...")
-elo = EloRatingSystem(k=best_k, home_adv=50)
-elo.fit(train_df)
-
-# Reset ratings then replay — each match is predicted using only PRIOR match ratings.
-# After replay, ratings_ ends at the same post-train state as after fit().
-elo.ratings_ = {}
-elo.history_ = {}
-train_elo_preds = np.clip(elo.replay_and_predict(train_df), 0.01, 0.99)
-print(f"    Elo: K={best_k}  leakage-free training features generated")
-
-# ── 4f. Fit Referee model ──────────────────────────────────────────────────────
-ref_model = RefereeModel()
-ref_model.fit(train_df)
-print(f"    Referee model: fitted")
+dc, elo, ref_model, train_dc_preds, train_elo_preds = steps.fit_team_features(
+    train_df, best_k, best_xi
+)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. ADD DC / ELO / REFEREE AS MODEL B FEATURES
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[5] Generating DC/Elo/Referee predictions...")
 
-def add_model_b_extra(split_df: pd.DataFrame,
-                      precomputed_dc: np.ndarray = None,
-                      precomputed_elo: np.ndarray = None) -> pd.DataFrame:
-    out = split_df.copy()
-    # DC
-    if precomputed_dc is not None:
-        out["dc_draw_prob"] = precomputed_dc
-    else:
-        try:
-            out["dc_draw_prob"] = np.clip(dc.predict_draw(split_df), 0.01, 0.99)
-        except Exception as e:
-            print(f"    DC fallback ({e})")
-            out["dc_draw_prob"] = 0.42
-    # Elo
-    if precomputed_elo is not None:
-        out["elo_draw_prob"] = precomputed_elo
-    else:
-        try:
-            out["elo_draw_prob"] = np.clip(elo.predict_draw(split_df), 0.01, 0.99)
-        except Exception as e:
-            print(f"    Elo fallback ({e})")
-            out["elo_draw_prob"] = 0.42
-    # Referee
-    try:
-        out["referee_adj"] = np.clip(ref_model.predict_draw_adjustment(split_df), 0.5, 2.0)
-    except Exception:
-        out["referee_adj"] = 1.0
-    return out
-
-# Training: use leakage-free DC/Elo features built above
-train_df = add_model_b_extra(train_df,
-                              precomputed_dc=train_dc_preds,
-                              precomputed_elo=train_elo_preds)
-# Val/test: use final DC/Elo fit on full training data (correct — no leakage)
-val_df   = add_model_b_extra(val_df)
-test_df  = add_model_b_extra(test_df)
+train_df = steps.add_model_b_extra(train_df, dc, elo, ref_model, train_dc_preds, train_elo_preds)
+val_df = steps.add_model_b_extra(val_df, dc, elo, ref_model)
+test_df = steps.add_model_b_extra(test_df, dc, elo, ref_model)
 
 # Add xG rolling features to Model B (available in mega_dataset_v3+; NaN-safe via median fill)
-xg_in_data = [f for f in XG_ROLLING_FEATURES if f in df.columns]
-xg_extra   = [f for f in xg_in_data if f not in model_b_base]  # avoid duplicates
-if xg_extra:
-    print(f"    xG features added to Model B: {xg_extra}")
-model_b_features = model_b_base + xg_extra + ["dc_draw_prob", "elo_draw_prob", "referee_adj"]
-print(f"    Model B final feature count: {len(model_b_features)}")
-print(f"      ({len(model_b_base)} rolling stats + {len(xg_extra)} xG features"
-      f" + dc_draw_prob + elo_draw_prob + referee_adj)")
+model_b_features = steps.assemble_model_b_features(df, model_b_base)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 6. BUILD ARRAYS
@@ -354,39 +170,23 @@ print(f"      ({len(model_b_base)} rolling stats + {len(xg_extra)} xG features"
 print("\n[6] Building feature arrays...")
 
 # Filter Model A features to those with >10% coverage in training data
-active_a_features = [f for f in MODEL_A_FEATURES if f in train_df.columns and train_df[f].notna().mean() > 0.10]
-print(f"    Model A features (active): {len(active_a_features)} of {len(MODEL_A_FEATURES)}")
-for f in active_a_features:
-    cov = train_df[f].notna().mean()
-    print(f"      {f}: {cov:.0%} coverage")
-MODEL_A_FEATURES = active_a_features
+MODEL_A_FEATURES = steps.select_market_features(train_df, MODEL_A_FEATURES)
 
-train_medians_a = {c: float(train_df[c].median()) for c in MODEL_A_FEATURES}
-# xG features default to 0.0 median when entirely missing (pre-merge datasets)
-train_medians_b = {
-    c: (float(train_df[c].median()) if c in train_df.columns and train_df[c].notna().any() else 0.0)
-    for c in model_b_features
-}
+train_medians_a, train_medians_b = steps.training_medians(
+    train_df, MODEL_A_FEATURES, model_b_features
+)
 
-def build_X(split_df: pd.DataFrame, features: list, medians: dict) -> np.ndarray:
-    X = np.zeros((len(split_df), len(features)), dtype=np.float32)
-    for j, col in enumerate(features):
-        vals = pd.to_numeric(split_df[col], errors="coerce").values if col in split_df.columns else np.full(len(split_df), np.nan)
-        X[:, j] = np.where(np.isfinite(vals), vals, medians.get(col, 0.0))
-    return X
 
-Xa_tr = build_X(train_df, MODEL_A_FEATURES, train_medians_a)
-Xa_va = build_X(val_df,   MODEL_A_FEATURES, train_medians_a)
-Xa_te = build_X(test_df,  MODEL_A_FEATURES, train_medians_a)
 
-Xb_tr = build_X(train_df, model_b_features, train_medians_b)
-Xb_va = build_X(val_df,   model_b_features, train_medians_b)
-Xb_te = build_X(test_df,  model_b_features, train_medians_b)
+Xa_tr = steps.build_X(train_df, MODEL_A_FEATURES, train_medians_a)
+Xa_va = steps.build_X(val_df,   MODEL_A_FEATURES, train_medians_a)
+Xa_te = steps.build_X(test_df,  MODEL_A_FEATURES, train_medians_a)
 
-scaler_a = StandardScaler()
-Xa_tr_s  = scaler_a.fit_transform(Xa_tr)
-Xa_va_s  = scaler_a.transform(Xa_va)
-Xa_te_s  = scaler_a.transform(Xa_te)
+Xb_tr = steps.build_X(train_df, model_b_features, train_medians_b)
+Xb_va = steps.build_X(val_df,   model_b_features, train_medians_b)
+Xb_te = steps.build_X(test_df,  model_b_features, train_medians_b)
+
+scaler_a, Xa_tr_s, Xa_va_s, Xa_te_s = steps.scale_market(Xa_tr, Xa_va, Xa_te)
 
 print(f"    Xa: {Xa_tr.shape[1]} features  |  Xb: {Xb_tr.shape[1]} features")
 
@@ -395,19 +195,7 @@ print(f"    Xa: {Xa_tr.shape[1]} features  |  Xb: {Xb_tr.shape[1]} features")
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[7] Market baseline (B365 normalized implied probability)...")
 
-def normalized_draw_prob(df_s: pd.DataFrame) -> np.ndarray:
-    h = pd.to_numeric(df_s["B365H"], errors="coerce").values
-    d = pd.to_numeric(df_s["B365D"], errors="coerce").values
-    a = pd.to_numeric(df_s["B365A"], errors="coerce").values
-    with np.errstate(divide="ignore", invalid="ignore"):
-        total = (1/h) + (1/d) + (1/a)
-        prob  = (1/d) / total
-    return prob
-
-mkt_test_raw = normalized_draw_prob(test_df)
-valid_m = np.isfinite(mkt_test_raw) & (mkt_test_raw > 0)
-mkt_auc   = roc_auc_score(y_test[valid_m], mkt_test_raw[valid_m])
-mkt_brier = brier_score_loss(y_test[valid_m], mkt_test_raw[valid_m])
+mkt_test_raw, valid_m, mkt_auc, mkt_brier = steps.market_scores(test_df, y_test)
 print(f"    Market (B365 normalized) — AUC: {mkt_auc:.4f}, Brier: {mkt_brier:.4f}  (n={valid_m.sum():,})")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -415,8 +203,7 @@ print(f"    Market (B365 normalized) — AUC: {mkt_auc:.4f}, Brier: {mkt_brier:.
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[8] Training Model A (Market LR on 3 log-odds features)...")
 
-lr_a = LogisticRegression(C=0.1, max_iter=2000, random_state=42, solver="lbfgs")
-lr_a.fit(Xa_tr_s, y_train)
+lr_a = steps.fit_market(Xa_tr_s, y_train)
 
 pa_tr = lr_a.predict_proba(Xa_tr_s)[:, 1]
 pa_va = lr_a.predict_proba(Xa_va_s)[:, 1]
@@ -427,12 +214,8 @@ a_va_auc = roc_auc_score(y_val,   pa_va)
 a_te_auc = roc_auc_score(y_test,  pa_te)
 print(f"    Model A (raw) — train: {a_tr_auc:.4f}, val: {a_va_auc:.4f}, test: {a_te_auc:.4f}")
 
-iso_a = IsotonicRegression(out_of_bounds="clip")
-iso_a.fit(pa_va, y_val)
-pa_te_cal = np.clip(iso_a.predict(pa_te), 0.01, 0.99)
-
-a_te_auc_cal   = roc_auc_score(y_test, pa_te_cal)
-a_te_brier_cal = brier_score_loss(y_test, pa_te_cal)
+iso_a, pa_te_cal = steps.calibrate(pa_va, y_val, pa_te)
+a_te_auc_cal, a_te_brier_cal = steps.scores(y_test, pa_te_cal)
 print(f"    Model A (calibrated) — test AUC: {a_te_auc_cal:.4f}, Brier: {a_te_brier_cal:.4f}")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -440,58 +223,9 @@ print(f"    Model A (calibrated) — test AUC: {a_te_auc_cal:.4f}, Brier: {a_te_
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[9] Training Model B — XGBoost (Optuna, 30 trials)...")
 
-dtrain_b = xgb.DMatrix(Xb_tr, label=y_train, feature_names=model_b_features)
-dval_b   = xgb.DMatrix(Xb_va, label=y_val,   feature_names=model_b_features)
-dtest_b  = xgb.DMatrix(Xb_te, label=y_test,  feature_names=model_b_features)
-
-def xgb_b_objective(trial):
-    params = {
-        "objective":        "binary:logistic",
-        "eval_metric":      "auc",
-        "tree_method":      "hist",
-        "max_depth":        trial.suggest_int("max_depth", 3, 7),
-        "eta":              trial.suggest_float("eta", 0.01, 0.2, log=True),
-        "subsample":        trial.suggest_float("subsample", 0.5, 1.0),
-        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
-        "min_child_weight": trial.suggest_int("min_child_weight", 20, 200),
-        "gamma":            trial.suggest_float("gamma", 0.0, 5.0),
-        "alpha":            trial.suggest_float("alpha", 0.0, 5.0),
-        "lambda":           trial.suggest_float("lambda", 1.0, 15.0),
-        "n_jobs":           -1,
-        "seed":             42,
-        "verbosity":        0,
-    }
-    bst = xgb.train(
-        params, dtrain_b, num_boost_round=500,
-        evals=[(dval_b, "val")], early_stopping_rounds=30,
-        verbose_eval=False,
-    )
-    return roc_auc_score(y_val, bst.predict(dval_b))
-
-study_b = optuna.create_study(
-    direction="maximize",
-    sampler=optuna.samplers.TPESampler(seed=42),
+study_b, xgb_b, pb_xgb_tr, pb_xgb_va, pb_xgb_te = steps.fit_xgboost(
+    Xb_tr, Xb_va, Xb_te, y_train, y_val, y_test, model_b_features
 )
-study_b.optimize(xgb_b_objective, n_trials=30, show_progress_bar=True)
-
-print(f"    Best val AUC: {study_b.best_value:.4f}")
-print(f"    Best params:  {study_b.best_params}")
-
-best_params_b = {
-    "objective": "binary:logistic", "eval_metric": "auc",
-    "tree_method": "hist", "n_jobs": -1, "seed": 42, "verbosity": 0,
-    **study_b.best_params,
-}
-xgb_b = xgb.train(
-    best_params_b, dtrain_b, num_boost_round=1000,
-    evals=[(dval_b, "val")], early_stopping_rounds=30,
-    verbose_eval=False,
-)
-print(f"    XGB best iteration: {xgb_b.best_iteration}")
-
-pb_xgb_tr = xgb_b.predict(dtrain_b)
-pb_xgb_va = xgb_b.predict(dval_b)
-pb_xgb_te = xgb_b.predict(dtest_b)
 
 b_xgb_tr_auc = roc_auc_score(y_train, pb_xgb_tr)
 b_xgb_va_auc = roc_auc_score(y_val,   pb_xgb_va)
@@ -503,33 +237,9 @@ print(f"    XGB — train: {b_xgb_tr_auc:.4f}, val: {b_xgb_va_auc:.4f}, test: {b
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[10] Training Model B — LightGBM...")
 
-lgb_tr_b = lgb.Dataset(Xb_tr, label=y_train, feature_name=model_b_features)
-lgb_va_b = lgb.Dataset(Xb_va, label=y_val,   reference=lgb_tr_b)
-
-lgb_params_b = {
-    "objective":         "binary",
-    "metric":            "auc",
-    "boosting_type":     "gbdt",
-    "learning_rate":     0.05,
-    "num_leaves":        31,
-    "max_depth":         6,
-    "min_child_samples": 100,
-    "subsample":         0.8,
-    "colsample_bytree":  0.8,
-    "reg_alpha":         0.5,
-    "reg_lambda":        2.0,
-    "random_state":      42,
-    "verbose":           -1,
-    "n_jobs":            -1,
-}
-lgb_b = lgb.train(
-    lgb_params_b, lgb_tr_b, num_boost_round=1000, valid_sets=[lgb_va_b],
-    callbacks=[lgb.early_stopping(50, verbose=False), lgb.log_evaluation(-1)],
+lgb_b, pb_lgb_tr, pb_lgb_va, pb_lgb_te = steps.fit_lightgbm(
+    Xb_tr, Xb_va, Xb_te, y_train, y_val, model_b_features
 )
-
-pb_lgb_tr = lgb_b.predict(Xb_tr)
-pb_lgb_va = lgb_b.predict(Xb_va)
-pb_lgb_te = lgb_b.predict(Xb_te)
 
 b_lgb_tr_auc = roc_auc_score(y_train, pb_lgb_tr)
 b_lgb_va_auc = roc_auc_score(y_val,   pb_lgb_va)
@@ -541,23 +251,12 @@ print(f"    LGB — train: {b_lgb_tr_auc:.4f}, val: {b_lgb_va_auc:.4f}, test: {b
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[11] Selecting best Model B and calibrating...")
 
-if b_lgb_va_auc >= b_xgb_va_auc:
-    best_b_name  = "LightGBM"
-    pb_b_va      = pb_lgb_va
-    pb_b_te      = pb_lgb_te
-    print(f"    → Using LightGBM (val AUC {b_lgb_va_auc:.4f} ≥ XGB {b_xgb_va_auc:.4f})")
-else:
-    best_b_name  = "XGBoost"
-    pb_b_va      = pb_xgb_va
-    pb_b_te      = pb_xgb_te
-    print(f"    → Using XGBoost (val AUC {b_xgb_va_auc:.4f} > LGB {b_lgb_va_auc:.4f})")
+best_b_name, pb_b_va, pb_b_te = steps.select_model_b(
+    b_lgb_va_auc, b_xgb_va_auc, pb_lgb_va, pb_xgb_va, pb_lgb_te, pb_xgb_te
+)
 
-iso_b = IsotonicRegression(out_of_bounds="clip")
-iso_b.fit(pb_b_va, y_val)
-pb_b_te_cal = np.clip(iso_b.predict(pb_b_te), 0.01, 0.99)
-
-b_te_auc_cal   = roc_auc_score(y_test, pb_b_te_cal)
-b_te_brier_cal = brier_score_loss(y_test, pb_b_te_cal)
+iso_b, pb_b_te_cal = steps.calibrate(pb_b_va, y_val, pb_b_te)
+b_te_auc_cal, b_te_brier_cal = steps.scores(y_test, pb_b_te_cal)
 print(f"    Model B ({best_b_name}, calibrated) — AUC: {b_te_auc_cal:.4f}, Brier: {b_te_brier_cal:.4f}")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -567,7 +266,7 @@ print("\n[12] Inverted edge analysis (Model A − Model B on test set)...")
 
 # INVERTED EDGE: pa_cal - pb_cal
 # Positive = market prices draw higher than fundamentals
-inverted_edge = pa_te_cal - pb_b_te_cal
+inverted_edge = steps.edge(pa_te_cal, pb_b_te_cal)
 
 print(f"    Inverted edge statistics:")
 print(f"      Mean:  {inverted_edge.mean():+.4f}")
@@ -684,7 +383,7 @@ if "league" in test_df.columns:
 
 # TEST 7: Naive baseline
 print("\n  ── TEST 7: Naive baseline comparison ──")
-naive_pred = np.full(len(y_test), y_train.mean())
+naive_pred = steps.constant_forecast(y_train, y_test)
 naive_auc  = roc_auc_score(y_test, naive_pred)
 print(f"  Naive (constant = train draw rate {y_train.mean():.3f}) AUC: {naive_auc:.4f}")
 print(f"  Model A vs naive: {a_te_auc_cal - naive_auc:+.4f}")
