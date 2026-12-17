@@ -75,3 +75,76 @@ def fetch(ticker):
     wanted = ",".join(f"{event}-{side}" for event in (ticker, full) for side in sides)
     data, source = _get("markets", tickers=wanted)
     return snapshot(m, ticker, data["markets"], source, datetime.now(UTC))
+
+
+def daily(zone):
+    """Discover today's first-half events. Get both three-way markets per batch."""
+    from collections import defaultdict
+    from src.daily_prices import upcoming
+
+    games, errors = [], []
+    now = datetime.now(UTC)
+    params = dict(type="soccer_tournament_multi_leg", minimum_start_date=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  limit=500)
+    events = {}
+    for _ in range(5):
+        page, _ = _get("milestones", **params)
+        for m in page["milestones"]:
+            if not upcoming(datetime.fromisoformat(m["start_date"]), now, zone):
+                continue
+            for ticker in m["related_event_tickers"]:
+                if not re.fullmatch(r"KX[A-Z0-9]+1H-[A-Z0-9]+", ticker):
+                    continue
+                try:
+                    full = _fixture(m, ticker, now)
+                except (KeyError, ValueError):
+                    games.append(dict(fixture=m["title"], kickoff=m["start_date"],
+                                      skip="Kalshi requires a matching full-time GAME event"))
+                    continue
+                events[ticker] = (m, full)
+        if not page.get("cursor"):
+            break
+        params["cursor"] = page["cursor"]
+    else:
+        errors.append("Kalshi: incomplete fixture list")
+
+    # Series data identifies the team tickers only. Never use these older prices.
+    sides = defaultdict(list)
+    for series in sorted({key.split("-")[0] for key in events}):
+        try:
+            data, _ = _get("markets", series_ticker=series, status="open", limit=1000)
+            for leg in data["markets"]:
+                event = leg["event_ticker"]
+                if event in events and leg["ticker"].startswith(event + "-"):
+                    sides[event].append(leg["ticker"][len(event)+1:])
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            errors.append(f"Kalshi {series}: {exc}")
+    wanted = {}
+    for ticker, (m, full) in events.items():
+        suffixes = sides[ticker]
+        if len(suffixes) != 3 or len(set(suffixes)) != 3 or "TIE" not in suffixes:
+            games.append(dict(fixture=m["title"], kickoff=m["start_date"], skip="Incomplete Kalshi market"))
+            continue
+        wanted[ticker] = [f"{key}-{side}" for key in (ticker, full) for side in suffixes]
+    for offset in range(0, len(wanted), 12):
+        batch = list(wanted)[offset:offset+12]
+        tickers = ",".join(leg for key in batch for leg in wanted[key])
+        try:
+            data, url = _get("markets", tickers=tickers, limit=100)
+            observed = datetime.now(UTC)
+            by_event = defaultdict(list)
+            for leg in data["markets"]:
+                by_event[leg["event_ticker"]].append(leg)
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            errors.append(f"Kalshi: {exc}")
+            continue
+        for ticker in batch:
+            m, full = events[ticker]
+            try:
+                game = snapshot(m, ticker, by_event[ticker] + by_event[full], url, observed)
+                game["exchange"] = True
+                game["restriction"] = "Kalshi YES asks exclude fees. Reference only."
+                games.append(game)
+            except (KeyError, TypeError, ValueError) as exc:
+                games.append(dict(fixture=m["title"], kickoff=m["start_date"], skip=f"Kalshi: {exc}"))
+    return games, errors
