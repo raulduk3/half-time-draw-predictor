@@ -4,11 +4,13 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 
 from src.prematch import assess, candidate_a, draw_probability, instant
 
-ROOT = Path("data/processed/daily_trial")
+STATE = Path(os.environ.get("HALF_TIME_HOME") or "data/processed")
+ROOT = STATE / "daily_trial"
 START = datetime(2026, 12, 16, tzinfo=UTC)
 AGE = timedelta(minutes=15)
 

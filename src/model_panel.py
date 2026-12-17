@@ -71,8 +71,12 @@ def diagnostic(result, *, replay=False, availability=None, history_end=None):
         notes.append("No supported fixture identity for team models.")
         return panel
 
-    import pandas as pd
-    from src.team_changes import predict
+    try:
+        import pandas as pd
+        from src.team_changes import predict
+    except ImportError as error:
+        notes.append(f"Optional team models unavailable: {error}")
+        return panel
 
     inputs = pd.DataFrame([{"market_logit": log(p / (1 - p))}])
     values["calibrated"] = float(predict(inputs, PARAMETERS["all"]["calibrated"])[0])

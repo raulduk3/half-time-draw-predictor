@@ -38,8 +38,8 @@ def card(game, news, now):
     name = game["fixture"]
     league, teams, day = name.split(" | ")
     if league in {*model_panel.LEAGUES, "E1", "N1"}:
-        from src.half_models import reference
         try:
+            from src.half_models import reference
             model = reference(league)
             home, away = teams.split(" v ")
             estimates = model.predict(league, home, away, day)
@@ -58,10 +58,21 @@ def card(game, news, now):
             "recommendation": "NO BET"}
 
 
-def board(timezone):
+def same_offer(saved, item):
+    return (prematch.instant(saved["kickoff"]) == prematch.instant(item["kickoff"])
+            and all(saved["quote"][k] == item["quote"][k] for k in ("book", "ft_1x2", "ht_1x2")))
+
+
+def board(timezone, *, lineup_window=None):
     zone = ZoneInfo(timezone)
     raw, errors = daily_prices.fetch(zone)
-    games, skipped = daily_prices.today(raw, datetime.now(UTC), zone)
+    now = datetime.now(UTC)
+    games, skipped = daily_prices.today(raw, now, zone)
+    if lineup_window is not None:
+        end = now + lineup_window
+        games = [g for g in games if prematch.instant(g["kickoff"]) <= end]
+        near = {g["fixture"] for g in raw if prematch.instant(g["kickoff"]) <= end}
+        skipped = [s for s in skipped if s["fixture"] in near]
     try:
         news = premier_news(games)
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -88,13 +99,10 @@ def board(timezone):
         if now - prematch.instant(item["observed_at"]) > trial.AGE:
             skipped.append({"fixture": item["fixture"], "reason": "Expired price"})
             continue
-        if item["selected"]:
+        if item["selected"] and lineup_window is None:
             saved = trial.record(item, now)
             key = item["id"]
             path = trial.ROOT / "reviews" / (key + ".json")
-            same_offer = (prematch.instant(saved["kickoff"]) == prematch.instant(item["kickoff"])
-                          and all(saved["quote"][k] == item["quote"][k]
-                                  for k in ("book", "ft_1x2", "ht_1x2")))
             decision = None
             if path.exists():
                 decision = trial.read(path)
@@ -105,7 +113,7 @@ def board(timezone):
             if decision and decision["action"] == "reject":
                 item.update(review="reject", reason=decision["reason"])
                 reviewed.append(dict(saved, recommendation="NO BET", reason=item["reason"]))
-            elif not same_offer:
+            elif not same_offer(saved, item):
                 item.update(review="changed", reason="The current offer or kickoff differs from the original one.")
                 reviewed.append(item)
             elif decision:
