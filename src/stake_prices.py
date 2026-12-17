@@ -1,10 +1,10 @@
 """Read pre-match 1X2 quotes from the public HTML of Stake Argentina."""
 
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 import json
 import re
+from time import monotonic, sleep
 
 import requests
 
@@ -81,13 +81,29 @@ def fetch(zone):
     from src.daily_prices import fixture, snapshot, upcoming
 
     games, errors, schedule = [], [], []
+    next_request = 0
+
+    def read(url, field, required):
+        nonlocal next_request
+        sleep(max(0, next_request - monotonic()))
+        next_request = monotonic() + 1.5
+        return _page(url, field, required)
+
+    def limited(error):
+        if isinstance(error, requests.HTTPError) and getattr(error.response, "status_code", None) == 429:
+            errors.append("Stake Argentina: rate limit reached. Coverage is incomplete.")
+            return True
+        return False
+
     for league in LEAGUES:
         try:
-            page = _page(f"{STAKE}/{league}", "slugTournament", "fixtureList")
+            page = read(f"{STAKE}/{league}", "slugTournament", "fixtureList")
             rows = page["fixtureList"]
             if not isinstance(rows, list):
                 raise ValueError("Missing fixture list")
         except ERRORS as error:
+            if limited(error):
+                return games, errors
             errors.append(f"Stake {league}: {error}")
             continue
         for row in rows:
@@ -101,18 +117,16 @@ def fetch(zone):
             except ERRORS as error:
                 errors.append(f"Stake {league}: {error}")
 
-    def quote(item):
-        league, identity, name, home, away, kick = item
+    for league, identity, name, home, away, kick in schedule:
         url = f"{STAKE}/{league}/{identity[0]}"
         try:
-            game = _page(url, "slugFixture", "groups")
+            game = read(url, "slugFixture", "groups")
             now = datetime.now(UTC)
             if _identity(game, league) != identity or not upcoming(kick, now, zone):
                 raise ValueError("Fixture changed or started")
-            return snapshot(name, kick, "Stake Argentina", url, *_prices(game, home, away), now)
+            games.append(snapshot(name, kick, "Stake Argentina", url, *_prices(game, home, away), now))
         except ERRORS as error:
-            return {"fixture": name, "kickoff": kick.isoformat(), "skip": str(error)}
-
-    with ThreadPoolExecutor(3) as pool:
-        games.extend(pool.map(quote, schedule))
+            if limited(error):
+                break
+            games.append({"fixture": name, "kickoff": kick.isoformat(), "skip": str(error)})
     return games, errors
