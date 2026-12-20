@@ -36,18 +36,29 @@ To make a standalone copy, run `python3.12 install.py --build half-time.pyz`. Th
 
 ## Use it
 
+In Codex, type `$half-time-check Arsenal v Chelsea` with the teams you want.
+The skill checks the match once and reports every available forecast, the price, the decision and the reasons.
+It checks team sheets immediately. If a club has yet to publish its lineup, you still get the analysis.
+Ask again for a fresh check. The skill schedules no follow-up.
+
 Use `/half-time-check` in [Claude Code](https://code.claude.com/docs/en/skills) or `/skill:half-time-check` in [Pi](https://pi.dev/docs/skills).
 Other agents can read [SKILL.md](.agents/skills/half-time-check/SKILL.md) and call the same command.
 The command needs no account and no AI key.
 
 ```sh
 half-time                          # today's games, America/Chicago date
+half-time --match "Arsenal v Chelsea"  # one upcoming game on the local date
 half-time --today --zone Europe/London
 half-time --lineups                # only games in the next 75 minutes
 half-time --demo                   # offline example with synthetic prices
 ```
 
-The command prints JSON:
+For one match, the command accepts a unique club name or both clubs in home and away order.
+It compares the blend with break-even. A positive expected return qualifies the price.
+An unavailable or restricted single, or a nonpositive return, gives NO BET.
+ESPN supplies starter names for some competitions. The agent checks official sources for confirmation.
+
+The daily board prints these JSON fields.
 
 - `best_value` and `most_likely`: the first three singles by expected return and by probability.
 - `games`: every scored single, with each model's probability and expected return in `models`.

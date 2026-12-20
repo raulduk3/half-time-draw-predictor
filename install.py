@@ -16,7 +16,7 @@ SKILL = ".agents/skills/half-time-check"
 MANIFEST = "src/frozen/manifest.json"
 MODULES = """
 __init__ backtest candidates daily daily_prices dixon_coles elo evaluate experiments
-full_panel half_models history lineup_study live_prices live_teams
+full_panel half_models history lineup_feed lineup_study live_prices live_teams
 merge_understat_xg model_panel player_simulation player_study poly_prices predict_v4
 prematch referee_model research scoreless scoreless_data scoreless_study stake_prices team_archive
 team_changes utils
