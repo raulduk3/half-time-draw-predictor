@@ -121,6 +121,55 @@ class DailyTests(unittest.TestCase):
             self.assertEqual(missing["reason"], "No complete current price pair.")
             self.assertNotIn("probability", missing)
 
+    def test_match_lineups(self):
+        from src import daily, daily_prices, lineup_feed
+
+        game = daily_prices.snapshot(
+            "UE Conference | North v South | 2026-12-16", self.kick, "Test",
+            "https://example.org/test", [3, 3, 3], [3, 3, 3], self.now)
+        starters = {club: [f"{club} {i}" for i in range(1, 12)] for club in ("North", "South")}
+        # The feed lists the away side first and includes substitutes.
+        teams = [{"homeAway": side, "team": {"displayName": name}}
+                 for side, name in [("away", "South"), ("home", "North")]]
+        schedule = {"events": [{"id": "123", "date": game["kickoff"],
+                                "competitions": [{"competitors": teams}]}]}
+        event = {"id": "123", "date": game["kickoff"], "status": {"type": {"state": "pre"}}}
+        rosters = []
+        for team in teams:
+            names = starters[team["team"]["displayName"]]
+            players = [{"starter": True, "athlete": {"displayName": name}} for name in names]
+            players.append({"starter": False, "athlete": {"displayName": "Substitute"}})
+            rosters.append(dict(team, roster=players))
+        summary = {"header": {"league": {"slug": "uefa.europa.conf"}, "competitions": [event]},
+                   "rosters": rosters}
+
+        with (patch.object(daily_prices, "fetch", return_value=([game], [])),
+              patch.object(daily_prices, "get") as get,
+              patch.object(daily, "datetime") as clock,
+              patch.object(lineup_feed, "datetime") as feed_clock):
+            clock.now.return_value = feed_clock.now.return_value = self.now
+            get.return_value.json.side_effect = [schedule, summary]
+            full = daily.named_match("North v South", "UTC")
+            lead = full["lineups"]
+            self.assertEqual(lead["starters"], starters)
+            self.assertEqual(lead["status"], "Verify against a dated official team sheet")
+            self.assertEqual(lead["observed_at"], self.now.isoformat())
+            self.assertTrue(lead["source"].endswith("/summary?event=123"))
+
+            get.return_value.json.side_effect = [schedule, dict(summary, rosters=[teams[0], rosters[1]])]
+            missing = daily.named_match("North v South", "UTC")
+            self.assertEqual(missing["lineups"]["status"], "Starters unavailable")
+            self.assertNotIn("starters", missing["lineups"])
+            self.assertEqual(missing["models"], full["models"])
+            self.assertEqual(missing["probability"], full["probability"])
+            self.assertEqual(missing["recommendation"], full["recommendation"])
+
+            # A pre-match status cannot override the actual time of receipt.
+            get.return_value.json.side_effect = [schedule, summary]
+            feed_clock.now.return_value = self.kick
+            with self.assertRaisesRegex(ValueError, "has started"):
+                lineup_feed.lookup(game)
+
     def test_card(self):
         from src.daily import fixture_id
         from src.prematch import candidate_a
