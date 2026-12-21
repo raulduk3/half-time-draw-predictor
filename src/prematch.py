@@ -131,6 +131,7 @@ def main():
     mode.add_argument("--fpl", type=int, metavar="ID", help="Get Premier League team news")
     mode.add_argument("--demo", action="store_true", help="Verify the full panel on a synthetic match offline")
     mode.add_argument("--today", action="store_true", help="Score today's singles and choose the two best bets")
+    mode.add_argument("--match", metavar="TEAMS", help="Check one match now, e.g. 'Arsenal v Chelsea'")
     mode.add_argument("--lineups", action="store_true", help="As --today, for games in the next 75 minutes")
     parser.add_argument("--zone", default="America/Chicago", help="Local time zone for --today")
     parser.add_argument("--with-quotes", action="store_true", help="Pair --fpl with JSON on stdin")
@@ -147,7 +148,7 @@ def main():
             from src.full_panel import demo
             print(json.dumps(demo(), allow_nan=False))
             return 0
-        if args.today or args.lineups:
+        if args.today or args.lineups or args.match is not None:
             from src.daily import run
             print(json.dumps(run(args), allow_nan=False))
             return 0

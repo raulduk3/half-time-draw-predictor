@@ -4,6 +4,8 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import json
+import re
+import unicodedata
 from zoneinfo import ZoneInfo
 
 from src import daily_prices, live_teams, model_panel, prematch, research
@@ -100,5 +102,81 @@ def board(timezone, window=None):
             "restricted": restricted, "exchanges": exchanges, "skipped": skipped}
 
 
+def matches(query, fixture):
+    """Require whole club names in home/away order, or one unambiguous club."""
+    def key(name):
+        return "".join(c for c in unicodedata.normalize("NFKD", name.casefold()) if c.isalnum())
+
+    parts = fixture.split(" | ")
+    if len(parts) != 3:
+        return False
+    league, pair, _ = parts
+    if query.strip().casefold() == fixture.casefold():
+        return True
+    aliases = daily_prices.CLUBS.get(league, daily_prices.ALIASES)
+    names = {key(name): key(canonical) for name, canonical in aliases.items()}
+    def club(name):
+        normalized = key(name)
+        return names.get(normalized, normalized)
+
+    requested = [club(name) for name in re.split(r"\s+(?:vs?\.?|versus)\s+", query.strip(), flags=re.I)]
+    clubs = [club(name) for name in pair.split(" v ")]
+    return all(requested) and (requested == clubs or len(requested) == 1 and requested[0] in clubs)
+
+
+def named_match(query, timezone):
+    from src import lineup_feed
+
+    zone = ZoneInfo(timezone)
+    raw, errors = daily_prices.fetch(zone)
+    now = datetime.now(UTC)
+    rows = [r for r in raw if matches(query, r["fixture"])
+            and daily_prices.upcoming(prematch.instant(r["kickoff"]), now, zone)]
+    fixtures = sorted({r["fixture"] for r in rows})
+    result = dict(query=query, zone=timezone, as_of=now.isoformat(), errors=errors,
+                  recommendation="NO BET")
+    if len(fixtures) != 1:
+        reason = "Multiple matches. Specify the fixture." if fixtures else "No matching upcoming fixture in today's feeds."
+        return dict(result, reason=reason, candidates=fixtures)
+    games, skipped = daily_prices.today(rows, now, zone)
+    result.update(fixture=fixtures[0], skipped=skipped)
+    if len({prematch.instant(r["kickoff"]) for r in rows}) != 1:
+        return dict(result, reason="Conflicting kickoff times.")
+    result["kickoff"] = rows[0]["kickoff"]
+    try:
+        result["lineups"] = lineup_feed.lookup(rows[0])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        result["lineups"] = {"status": f"Lineups unavailable: {exc}"}
+    if not games:
+        return dict(result, reason="No complete current price pair.")
+    game, = games
+    try:
+        news = premier_news(games).get(game["fixture"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        news = None
+        errors.append(f"FPL unavailable: {exc}")
+    item = card(game, news, datetime.now(UTC))
+    now = datetime.now(UTC)
+    result["as_of"] = now.isoformat()
+    if not daily_prices.upcoming(prematch.instant(item["kickoff"]), now, zone):
+        return dict(result, reason="Kickoff passed during the check.")
+    if now - prematch.instant(item["observed_at"]) > daily_prices.AGE:
+        return dict(result, reason="Price expired during the check.")
+    result.update(facts=item["facts"], quote=item["quote"], alternatives=item["alternatives"])
+    if item["restriction"] or game.get("exchange"):
+        return dict(result, reason=item["restriction"] or "Exchange only.", diagnostics=item["models"])
+    score = research.score(item, research.settings()["weights"])
+    result.update(score)
+    if score["probability"] is None:
+        return dict(result, reason="No available forecast has a positive weight.")
+    positive = score["expected_return"] > 0
+    result["recommendation"] = "BET" if positive else "NO BET"
+    result["reason"] = (f"The model blend ({score['probability']:.2%}) "
+                        f"{'exceeds' if positive else 'does not exceed'} break-even ({score['break_even']:.2%}).")
+    return result
+
+
 def run(args):
+    if args.match is not None:
+        return named_match(args.match, args.zone)
     return board(args.zone, LINEUP_WINDOW if args.lineups else None)

@@ -67,7 +67,8 @@ CLUBS = {
         "Kopenhag": "FC Copenhagen", "FC Copenhague": "FC Copenhagen"},
     "Saudi League": {"AL Riyadh": "Al Riyadh", "AL Ittihad": "Al Ittihad", "Al Hilal": "Al Hilal (KSA)"},
     "Spanish Cup": {"Andorra": "FC Andorra", "S. Gijon": "Sporting Gijon", "Ath Bilbao": "Athletic Bilbao"},
-    "Guatemala Ulusal Lig, Açılış Playoff": {"CSD Xelajú MC": "Xelaju", "CSD Municipal": "Municipal"},
+    "Guatemala Ulusal Lig, Açılış Playoff": {"CSD Xelajú MC": "Xelaju", "Xelajú MC": "Xelaju",
+                                            "CSD Municipal": "Municipal"},
 }
 
 
